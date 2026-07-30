@@ -10,8 +10,15 @@
 # extended resources. We stand on it rather than reinventing a device plugin
 # (nixgpu CONTRACT.md: "stand on industry FOSS; don't reinvent").
 #
+# LEVEL 2 / EDGE (nixidyModules): the co-scheduling half of arbitrating
+# `<host>.gpu.apps` vs `<host>.k3s.gpu.apps` for one Level-1 GPU resource.
+# Never touches the silicon itself -- that's stable-device-paths/toolchain
+# (Level 1, nixosModules/systemManagerModules; see the repo README's "Levels").
+#
 # Generalized from a production single-GPU cluster; this generalized form has
-# not yet been re-verified live.
+# been live-verified there (token ceiling raised 2 -> 3 -> 16 on the real card,
+# including an 18 GiB-of-demand stress test — see modules/device-tokens/README.md
+# and the repo README's Status section).
 { lib, config, ... }:
 let
   cfg = config.nixgpu.deviceTokens;
@@ -54,10 +61,12 @@ let
           is silent at apply time and only surfaces as "the plugin advertises
           devices that don't work" or, worse, "a management/console adapter
           got exposed to workloads". Enable the sibling
-          `nixgpu.nixosModules.stableDevicePaths` on the GPU-bearing host and
-          reference `/dev/dri/by-vendor/<name>-card` / `-render` here instead
-          (the module resolves by PCI vendor ID, not enumeration index — see
-          its own docs). The defaults below do exactly this.
+          `nixgpu.nixosModules.stableDevicePaths` on the GPU-bearing host, declare that host's
+          `nixgpu.stableDevicePaths.devices` (its per-device vendor/PCI-ID/VRAM inventory -- there
+          is no default device, on purpose: see that option's own docs), and reference
+          `/dev/dri/by-vendor/<vendor>-card` / `-render` here instead (the module resolves by PCI
+          vendor ID, not enumeration index). The defaults below assume an `amd` entry exists in
+          that inventory.
         '';
       };
     };
@@ -119,11 +128,21 @@ in
 
     nodeSelector = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
-      default = { gpu = "amd"; };
+      # NO DEFAULT. The old default was `{ gpu = "amd"; }`, which is not a fact about
+      # GPUs -- it is a fact about ONE operator's node labels, and it appeared as a default
+      # in five places across three repos, so "this deployment is AMD/RDNA2" was being
+      # asserted by modules with no way to know it. A wrong node selector does not fail
+      # loudly: it silently schedules nothing, or schedules onto a node with no card.
+      # Requiring it makes the caller state what their labels actually are.
+      #
+      # Contrast the vendor-ID catalogue in stable-device-paths, which is KEPT: that
+      # `amd = "0x1002"` is a true fact about AMD, not a choice about this deployment. A
+      # catalogue may ship facts; a default must not ship someone else's values.
+      example = { gpu = "amd"; };
       description = ''
         Node selector restricting the DaemonSet to nodes that actually
         carry the shared GPU. The default assumes a `gpu=amd` node label
-        convention; rename the label/value to whatever your fleet uses to
+        convention; rename the label/value to whatever your cluster uses to
         mark GPU-bearing nodes.
       '';
     };
@@ -162,8 +181,11 @@ in
         SEE THE `paths` OPTION DOC ABOVE: the defaults reference the
         vendor-keyed `/dev/dri/by-vendor/amd-*` symlinks, not a numbered
         `/dev/dri/cardN` — enable the sibling `nixgpu.nixosModules.
-        stableDevicePaths` on the GPU-bearing host so these resolve
-        correctly regardless of DRM enumeration order.
+        stableDevicePaths` on the GPU-bearing host AND declare an `amd`
+        device in that host's `nixgpu.stableDevicePaths.devices` inventory
+        so the symlinks these paths reference actually get generated (the
+        vendor map has no default device to fall back on — see that
+        option's own docs for why).
       '';
     };
 
@@ -180,7 +202,7 @@ in
 
     tolerations = lib.mkOption {
       type = lib.types.listOf lib.types.attrs;
-      default = [ { operator = "Exists"; } ];
+      default = [{ operator = "Exists"; }];
       description = ''
         Pod tolerations. Defaults to tolerate everything (`operator =
         "Exists"` with no key), matching node-critical DaemonSets like

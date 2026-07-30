@@ -1,5 +1,10 @@
 # pressure-watcher
 
+**Level 2 / edge** (see the repo README's "Levels"): the sole active arbiter
+deciding who wins when `<host>.gpu.apps` (the desktop, read as a synthetic
+tenant) and `<host>.k3s.gpu.apps` (in-cluster pods) both want the same
+Level-1 GPU resource.
+
 The reactive core of nixgpu: a per-GPU-node DaemonSet (plain bash + kubectl)
 that arbitrates one shared GPU between Kubernetes pods and a desktop session —
 purely from **observed** signals. **No budgets, no reservations**: no tenant
@@ -81,6 +86,10 @@ the field as empty and silently break engine discovery.
 
 ## Options (`nixgpu.pressureWatcher.*`)
 
+The three `sysfs.*` attribute names moved out of this table 2026-07-30 — they
+are no longer pressure-watcher-specific. See "`nixgpu.sysfs.*` — the amdgpu
+attribute names" below.
+
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `enable` | bool | `false` | Enable the pressure watcher application. |
@@ -105,6 +114,27 @@ the field as empty and silently break engine discovery.
 | `guardNamespace` | str | `"kube-system"` | Namespace of the device-plugin pod. |
 | `guardGraceTicks` | int | `5` | Zero-ticks before the bounce (anti-flap). |
 
+## `nixgpu.sysfs.*` — the amdgpu attribute names
+
+Top-level, not nested under `pressureWatcher`: these are facts about the
+discrete GPU's kernel interface, not an opinion of this one app. Declared in
+this module's `default.nix` because pressure-watcher is nixgpu's only
+in-repo consumer today, but under the shared `nixgpu.sysfs` namespace on
+purpose, so any other consumer — another nixgpu module later, or a sibling
+repo such as [nixllm](https://github.com/julian-corbet/nixllm-corbet-ch)
+(which needs `vramTotalAttr` for its own generator's fit-skip gate) — reads
+the SAME option instead of forking its own copy. A sibling repo mirrors this
+defensively (`config.nixgpu.sysfs.vramTotalAttr or <its own fallback>`, the
+family's `mirrorOf` idiom — see `nixhost`'s `modules/nixhost.nix`), which
+keeps it working with zero nixgpu dependency when this module — or nixgpu
+entirely — is absent from its environment.
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `sysfs.vramTotalAttr` | str | `"mem_info_vram_total"` | sysfs attribute (under `cardN/device/`) read for total VRAM; also used to discover which `cardN` is the discrete GPU. amdgpu-specific name, not a DRM standard — see the option's own description for what a different driver needs. |
+| `sysfs.vramUsedAttr` | str | `"mem_info_vram_used"` | sysfs attribute read for used VRAM (numerator of `hiWater`). Same amdgpu-specific caveat. |
+| `sysfs.gttUsedAttr` | str | `"mem_info_gtt_used"` | sysfs attribute read for GTT usage — the desktop GTT-spill signal (B9). GTT is a TTM/amdgpu concept; a different driver's equivalent, if any, lives under a different name. |
+
 ## Usage
 
 ```nix
@@ -120,9 +150,11 @@ the field as empty and silently break engine discovery.
 ```
 
 The DaemonSet runs privileged as root with a read-only hostPath mount of `/sys`
-— that is where the amdgpu `mem_info_vram_*` / `mem_info_gtt_used` counters
-live. If the card's sysfs is not visible, the watcher degrades gracefully to
-the pod-starvation signal only (no desktop spill detection). `NODE_NAME` is
+— that is where the `nixgpu.sysfs.*` counters above live, under amdgpu's own
+attribute names by default. If the card's sysfs is not visible (wrong attribute
+names for a non-amdgpu driver, or no discrete GPU on the node at all), the
+watcher degrades gracefully to the pod-starvation signal only (no desktop
+spill detection). `NODE_NAME` is
 injected via the Downward API; the script refuses to start (logs and exits 1)
 if it is empty rather than guess a node name. The RBAC is the minimal set the
 script uses, replicated verbatim from the source system.
