@@ -42,16 +42,17 @@ let
     in
     !r.success || r.value != [ ];
 
-  # Forces the inventory deeply, MINUS `cardPath`/`renderPath` -- so a device's this-devices'-shape
-  # correctness ("is `vendor`/`pciId`/`vramMiB`/... well-formed") stays a separate question from
-  # "does a *derived path* resolve", which is the whole point of `cardPath` throwing lazily when
-  # `address` is unset (see options.nix's own comment on that default). Every existing case below
-  # declares no `address`, so a naive `deepSeq` over the untouched submodule would force that throw
-  # on every one of them and report a well-formed device as REJECTED -- discovered by exactly that
+  # Forces the inventory deeply, MINUS `cardPath`/`renderPath`/`cardNamePath`/`renderNamePath` --
+  # so a device's this-devices'-shape correctness ("is `vendor`/`pciId`/`vramMiB`/... well-formed")
+  # stays a separate question from "does a *derived path* resolve", which is the whole point of
+  # `cardPath` (and its `by-name` counterpart `cardNamePath`) throwing lazily when `address` is
+  # unset (see options.nix's own comment on that default). Every existing case below declares no
+  # `address`, so a naive `deepSeq` over the untouched submodule would force that throw on every
+  # one of them and report a well-formed device as REJECTED -- discovered by exactly that
   # regression the first time `accepts` was pointed at a device with `cardPath` added and no
   # `address` set.
   devicesSansPaths = settings:
-    lib.mapAttrs (_name: d: builtins.removeAttrs d [ "cardPath" "renderPath" ])
+    lib.mapAttrs (_name: d: builtins.removeAttrs d [ "cardPath" "renderPath" "cardNamePath" "renderNamePath" ])
       (eval settings).config.nixgpu.stableDevicePaths.devices;
 
   accepts = settings:
@@ -184,6 +185,31 @@ let
     # discriminator: the fields are required per bus, not per module.
     "the same fieldless entry IS accepted on the platform bus" =
       !(refused { devices.evdi = { bus = "platform"; driver = "evdi"; }; });
+
+    # ── sharedSystemMemory: the OTHER honest way for `vramMiB` to be null on a PCI device ────
+    # An integrated GPU with no fixed VRAM (Intel Xe/Arc, AMD APUs) is still a real PCI device --
+    # it has a real vendor/pciId -- so it cannot reach the platform-bus escape hatch without a
+    # second, worse fabrication. This is the real, honest third state `missingPciVram` allows.
+    "a PCI device with no vramMiB is refused by default (no sharedSystemMemory)" =
+      refused { devices.gpu0 = { vendor = "intel"; pciId = "0x8086"; }; };
+    "sharedSystemMemory = true accepts a PCI device with null vramMiB" =
+      !(refused { devices.gpu0 = { vendor = "intel"; pciId = "0x8086"; sharedSystemMemory = true; }; });
+    # The escape hatch is per-device, not global: a SECOND PCI device in the same inventory, still
+    # without sharedSystemMemory, must still be refused -- proves the exemption did not leak.
+    "sharedSystemMemory on one device does not exempt a different one" =
+      refused {
+        devices = {
+          gpu0 = { vendor = "intel"; pciId = "0x8086"; sharedSystemMemory = true; };
+          gpu1 = { vendor = "amd"; pciId = "0x1002"; };
+        };
+      };
+    # sharedSystemMemory does not FORBID a real vramMiB -- an operator who sets both is stating an
+    # unusual but not incoherent fact (the flag governs whether `null` is allowed, not whether a
+    # number is).
+    "sharedSystemMemory = true with a real vramMiB is still accepted" =
+      !(refused { devices.gpu0 = { vendor = "intel"; pciId = "0x8086"; sharedSystemMemory = true; vramMiB = 512; }; });
+    "sharedSystemMemory defaults to false" =
+      (deviceOf { devices.gpu0 = amd; } "gpu0").sharedSystemMemory == false;
 
     # ── hasRenderNode: a FACT, defaulted per bus ────────────────────────────────────────────
     # A DRM driver has a render node iff its `drm_driver` sets DRIVER_RENDER -- decided at compile
@@ -402,6 +428,194 @@ let
           evdi = evdi // { address = "evdi.0"; };
         };
       });
+
+    # ── THE `by-name` FAMILY: colon-free, unambiguous, keyed on the device's own name ────────
+    #
+    # This is the family that actually goes in `WLR_DRM_DEVICES` -- see options.nix's header,
+    # "A FOURTH SYMLINK FAMILY", for why `cardPath` (contains colons) and `by-vendor` (ambiguous
+    # under a same-vendor collision) both fail that specific job.
+    "a PCI device's cardNamePath is by-name, keyed on its own attrset key" =
+      (deviceOf { devices.gpu0 = amd // { address = "0000:0a:00.0"; }; } "gpu0").cardNamePath
+        == "/dev/dri/by-name/gpu0-card";
+    "a PCI device's renderNamePath is the by-name render counterpart" =
+      (deviceOf { devices.gpu0 = amd // { address = "0000:0a:00.0"; }; } "gpu0").renderNamePath
+        == "/dev/dri/by-name/gpu0-render";
+    "a platform device's cardNamePath uses its own key too, not the driver name" =
+      (deviceOf { devices.dock = evdi // { address = "evdi.0"; }; } "dock").cardNamePath
+        == "/dev/dri/by-name/dock-card";
+
+    # renderNamePath is null exactly when hasRenderNode is false, same reasoning as renderPath.
+    "renderNamePath is null when hasRenderNode is false, even with address set" =
+      (deviceOf { devices.evdi = evdi // { address = "evdi.0"; }; } "evdi").renderNamePath == null;
+
+    # Same read-time enforcement as cardPath/renderPath, for the same reason: a `by-name` symlink
+    # this module did not generate a rule for (no `address`) must not be handed out as a live path.
+    "cardNamePath throws when address is unset" =
+      throwsOn { devices.gpu0 = amd; } "gpu0" "cardNamePath";
+    "renderNamePath throws when address is unset and hasRenderNode is true" =
+      throwsOn { devices.gpu0 = amd; } "gpu0" "renderNamePath";
+    "renderNamePath does NOT throw when hasRenderNode is false, address or not" =
+      !(throwsOn { devices.evdi = evdi; } "evdi" "renderNamePath");
+
+    # The generated rule: bus-agnostic KERNELS match, no ATTRS/DRIVERS involved at all.
+    "a PCI device with address generates a by-name card+render rule pair via KERNELS" =
+      rulesOf { devices.gpu0 = amd // { address = "0000:0a:00.0"; }; } == ''
+        SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ATTRS{vendor}=="0x1002", SYMLINK+="dri/by-vendor/amd-card"
+        SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", ATTRS{vendor}=="0x1002", SYMLINK+="dri/by-vendor/amd-render"
+        SUBSYSTEM=="drm", KERNEL=="card[0-9]*", KERNELS=="0000:0a:00.0", SYMLINK+="dri/by-name/gpu0-card"
+        SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", KERNELS=="0000:0a:00.0", SYMLINK+="dri/by-name/gpu0-render"
+      '';
+    # No render rule when hasRenderNode is false -- same "don't emit a rule that can never match"
+    # discipline as by-vendor/by-driver.
+    "a by-name device with no render node generates only its card rule" =
+      rulesOf { devices.ast = ast // { address = "0000:05:00.0"; hasRenderNode = false; }; } == ''
+        SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ATTRS{vendor}=="0x1a03", SYMLINK+="dri/by-vendor/aspeed-card"
+        SUBSYSTEM=="drm", KERNEL=="card[0-9]*", KERNELS=="0000:05:00.0", SYMLINK+="dri/by-name/ast-card"
+      '';
+    # A device with no `address` gets no by-name rule at all -- but keeps its by-vendor rule,
+    # exactly like it keeps no cardPath (see that option's own default).
+    "a device with no address generates by-vendor but no by-name rule" =
+      rulesOf { devices.gpu0 = amd; } == ''
+        SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ATTRS{vendor}=="0x1002", SYMLINK+="dri/by-vendor/amd-card"
+        SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", ATTRS{vendor}=="0x1002", SYMLINK+="dri/by-vendor/amd-render"
+      '';
+    "a platform device's by-name rule matches KERNELS on the instance name, not DRIVERS" =
+      rulesOf { devices.dock = evdi // { address = "evdi.0"; }; } == ''
+        SUBSYSTEM=="drm", KERNEL=="card[0-9]*", DRIVERS=="evdi", SYMLINK+="dri/by-driver/evdi-card"
+        SUBSYSTEM=="drm", KERNEL=="card[0-9]*", KERNELS=="evdi.0", SYMLINK+="dri/by-name/dock-card"
+      '';
+
+    # THE POINT OF THE FAMILY: two devices sharing a vendor are refused a distinct `by-vendor`
+    # symlink (see the ambiguity case below), but each still gets its OWN, unambiguous `by-name`
+    # rule the moment each carries its own `address` -- because `KERNELS==` matches the SLOT, and
+    # two cards never share a slot even when they are identical silicon.
+    "two same-vendor devices each get a distinct by-name rule when both declare an address" =
+      let
+        r = rulesOf {
+          devices = {
+            gpu0 = amd // { address = "0000:0a:00.0"; };
+            gpu1 = amd // { vramMiB = 8192; address = "0000:0b:00.0"; };
+          };
+        };
+      in
+      lib.hasInfix ''KERNELS=="0000:0a:00.0", SYMLINK+="dri/by-name/gpu0-card"'' r
+      && lib.hasInfix ''KERNELS=="0000:0b:00.0", SYMLINK+="dri/by-name/gpu1-card"'' r;
+
+    # ── THE DEVICE-NAME GUARD: a colon in the name must be refused, not silently reproduced ──
+    #
+    # This is the whole reason `by-name` is safe to put in `WLR_DRM_DEVICES` in the first place --
+    # see options.nix's `unsafeDeviceNames` and its assertion for why this has to be an assertion
+    # (an attrset KEY, unlike `vendor`, is not a `mkOption`-typed field a type can constrain).
+    "a device name containing a colon is refused" =
+      refused { devices."gp:u0" = amd // { address = "0000:0a:00.0"; }; };
+    # Refused even with no `address` at all and no host plane enabled -- ungated, like the
+    # required-field checks: wrong the moment it is written, not only once a rule is generated.
+    "a device name containing a colon is refused even on a facts-only host" =
+      refused { devices."gp:u0" = amd; };
+    "a device name containing a slash is refused" =
+      refused { devices."gp/u0" = amd; };
+    # Letters, digits, underscore and hyphen are all the existing `vendor`/`driver` fields already
+    # allow -- a device name is held to the identical bar, not a stricter one.
+    "a device name using digits, underscore and hyphen is accepted" =
+      !(refused { devices."gpu-0_1" = amd; });
+
+    # ── secondaryFunctions: the OTHER PCI functions of the same physical card ──────────────
+    #
+    # Shipped 2026-08-01 (commit 3387b01) with no test at all -- this section is that gap
+    # closed. The option records a FACT (another function of this card exists, at a sibling PCI
+    # address) and derives a read-only `devicePath` from it; it generates no udev rule of its
+    # own, which the last case below pins.
+    "devicePath resolves the /dev/snd/by-path spelling for subsystem = sound" =
+      (deviceOf {
+        devices.gpu0 = amd // {
+          address = "0000:0a:00.0";
+          secondaryFunctions.audio = { address = "0000:0a:00.1"; subsystem = "sound"; };
+        };
+      } "gpu0").secondaryFunctions.audio.devicePath
+        == "/dev/snd/by-path/pci-0000:0a:00.1";
+
+    # A device with no secondaryFunctions declared is unaffected -- the default (`{ }`) is inert.
+    "no secondaryFunctions declared defaults to an empty attrset" =
+      (deviceOf { devices.gpu0 = amd; } "gpu0").secondaryFunctions == { };
+    "a device with no secondaryFunctions is accepted exactly as before" =
+      accepts { devices.gpu0 = amd; };
+
+    # The enum rejects an unknown value at EVAL TIME, the same way `bus = "usb"` is rejected
+    # above -- before `devicePath`'s own `throw` branch (dead code today; reachable only if the
+    # enum ever grows a class with no matching `devicePath` branch) is ever in play.
+    "an unknown subsystem is rejected by the enum at eval time" =
+      !(accepts {
+        devices.gpu0 = amd // {
+          address = "0000:0a:00.0";
+          secondaryFunctions.audio = { address = "0000:0a:00.1"; subsystem = "video"; };
+        };
+      });
+
+    # THE SIBLING CHECK, tested both directions. A discrete GPU's audio function shares
+    # domain:bus:device with its DRM function, differing only in the function digit -- that is
+    # what "one PCI device, several functions" means in PCI config space, not a style preference
+    # (see options.nix's `secondaryFunctionSiblingMismatches` for the full argument on why a
+    # mismatch here is asserted rather than left as an unenforced description in the option's
+    # doc comment).
+    "a secondary function sharing the parent's domain:bus:device is accepted" =
+      !(refused {
+        devices.gpu0 = amd // {
+          address = "0000:0a:00.0";
+          secondaryFunctions.audio = { address = "0000:0a:00.1"; subsystem = "sound"; };
+        };
+      });
+    "a secondary function on a different DEVICE than the parent's is refused" =
+      refused {
+        devices.gpu0 = amd // {
+          address = "0000:0a:00.0";
+          secondaryFunctions.audio = { address = "0000:0a:01.1"; subsystem = "sound"; };
+        };
+      };
+    "a secondary function on a different BUS than the parent's is refused" =
+      refused {
+        devices.gpu0 = amd // {
+          address = "0000:0a:00.0";
+          secondaryFunctions.audio = { address = "0000:0b:00.1"; subsystem = "sound"; };
+        };
+      };
+    # Negative-space confirmation that the check is keyed on domain:bus:device and NOT on the
+    # whole address string differing at all: two functions that differ only in their function
+    # digit -- the normal, expected shape -- must not trip it, including with a second sibling
+    # beside the first.
+    "differing only in the function digit does not trip the sibling check" =
+      !(refused {
+        devices.gpu0 = amd // {
+          address = "0000:0a:00.0";
+          secondaryFunctions = {
+            audio = { address = "0000:0a:00.1"; subsystem = "sound"; };
+            other = { address = "0000:0a:00.2"; subsystem = "sound"; };
+          };
+        };
+      });
+    # The check has nothing to compare against when the PARENT itself declares no `address` --
+    # that gap is `address`'s own concern (it is optional; see that option's description), not
+    # this check's to also demand.
+    "the sibling check does not fire when the parent declares no address at all" =
+      !(refused {
+        devices.gpu0 = amd // {
+          secondaryFunctions.audio = { address = "0000:0a:00.1"; subsystem = "sound"; };
+        };
+      });
+
+    # THE POINT OF THE OPTION: it records a fact, it does not generate a rule. Declaring a
+    # secondary function -- including its optional `role` -- must not change the emitted udev
+    # rules by one byte, so nobody later "improves" this into generating a rule by accident.
+    "declaring a secondary function does not change the emitted udev rules at all" =
+      rulesOf {
+        devices.gpu0 = amd // {
+          address = "0000:0a:00.0";
+          secondaryFunctions.audio = {
+            address = "0000:0a:00.1";
+            subsystem = "sound";
+            role = "HDMI/DP audio out";
+          };
+        };
+      } == rulesOf { devices.gpu0 = amd // { address = "0000:0a:00.0"; }; };
 
     # ── toolchain.vendor vs the inventory, compared by PCI ID ───────────────────────────────
     # The two fields use different vocabularies on purpose, so they reconcile through pciId.
