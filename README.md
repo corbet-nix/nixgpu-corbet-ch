@@ -155,10 +155,12 @@ NixOS host.
   dock draws through. ⚠ `initial_device_count` defaults to **0** upstream, so a
   bare module load registers no device at all and every other signal says it
   worked; this module always writes the parameter. The N devices are created at
-  `module_init()` with no parent and are never torn down, so plugging a dock is
-  a **connector** hotplug on a card that is already there — which is why both
-  wlroots and Smithay handle it with no DisplayLink-specific support. One evdi
-  device = one connector = one monitor.
+  `module_init()` and survive dock removal, while their USB relationship must be
+  detached so the same card can be reused. evdi v1.15.0 gets that notifier wrong
+  and leaks a stale card; `lib.evdiHotUnplug` carries the two upstream PR #581
+  commits until a release contains them. With that correction, plugging a dock is
+  a **connector** hotplug on a card that is already there. One evdi device = one
+  connector = one monitor.
 - **`displaylink`** *(NixOS + system-manager)* — DisplayLinkManager, evdi's
   proprietary userland, modelled with its real dependency on the module being
   loaded. Deliberately a separate module from `evdi`: the two halves are
@@ -166,7 +168,9 @@ NixOS host.
   same system. The NixOS plane is Wayland-shaped and refuses to run beside
   nixpkgs' own X11-keyed DisplayLink module; the Arch plane carries the
   dependency override that stops one unsatisfiable `evdi` dependency from
-  aborting the AUR reconcile for every package on the box.
+  aborting the AUR reconcile for every package on the box, and replaces the
+  vendor unit's impossible container-local `modprobe` with a condition on the
+  host-owned module visible through `/sys`.
 - **`toolchain`** *(NixOS + system-manager)* — **vendor × capability × platform**: which
   silicon this host has, and what it wants to DO with it (display, hardware
   video, compute, AI inference, 32-bit gaming, container exposure, probes, diagnostics),
