@@ -27,7 +27,7 @@
     # `_module.args`, so a consumer importing a module here sees an ordinary module function and
     # never needs to know `probeFact` exists.
     nixhost = {
-      url = "git+https://github.com/corbet-nix/nixhost-corbet-ch";
+      url = "git+https://git.corbet.ch/corbet-nix/nixhost-corbet-ch.git?allRefs=1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
