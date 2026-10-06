@@ -41,7 +41,10 @@
     summary = "The Vulkan ICD for this vendor's card -- the loader every Vulkan consumer (games, a compositor's Vulkan renderer, `vulkaninfo`) queries to find a usable driver.";
     vendors = {
       amd.packages = [
-        { arch = "vulkan-radeon"; nixpkgs = null; }
+        {
+          arch = "vulkan-radeon";
+          nixpkgs = null;
+        }
       ];
       amd.note = ''
         nixpkgs has no separate attribute: `hardware.graphics.enable` installs nixpkgs' `mesa`
@@ -54,7 +57,10 @@
       '';
 
       intel.packages = [
-        { arch = "vulkan-intel"; nixpkgs = null; }
+        {
+          arch = "vulkan-intel";
+          nixpkgs = null;
+        }
       ];
       intel.note = "Same reasoning as amd above: nixpkgs' mesa bundles the `anv` driver in; Arch splits it into its own package.";
 
@@ -70,7 +76,10 @@
       amd.note = "Mesa's own `radeonsi` VA-API driver ships inside the `mesa` build on both planes; nothing extra to install.";
 
       intel.packages = [
-        { arch = "intel-media-driver"; nixpkgs = "intel-media-driver"; }
+        {
+          arch = "intel-media-driver";
+          nixpkgs = "intel-media-driver";
+        }
       ];
       intel.note = ''
         The iHD driver (Broadwell and newer). LIVE-VERIFIED on CORBET-ELITEBOOK (2026-08-02):
@@ -97,8 +106,14 @@
     '';
     vendors = {
       amd.packages = [
-        { arch = "rocm-hip-sdk"; nixpkgs = "rocmPackages.clr"; }
-        { arch = "rocm-opencl-sdk"; nixpkgs = "rocmPackages.rocm-runtime"; }
+        {
+          arch = "rocm-hip-sdk";
+          nixpkgs = "rocmPackages.clr";
+        }
+        {
+          arch = "rocm-opencl-sdk";
+          nixpkgs = "rocmPackages.rocm-runtime";
+        }
       ];
 
       intel.packages = [
@@ -107,12 +122,18 @@
         # drive imaging, scientific, or model code, and needs the Intel OpenCL runtime selected by
         # this vendor cell to do useful work. Keeping it vendor-gated also preserves the contract
         # that `vendor = null` contributes no compute packages.
-        { arch = "python-pyopencl"; nixpkgs = "python3Packages.pyopencl"; }
+        {
+          arch = "python-pyopencl";
+          nixpkgs = "python3Packages.pyopencl";
+        }
         # Official repo (cachyos-extra-v3/extra), NOT AUR. Replaces the retired AUR
         # `intel-oneapi-basekit-2025`, which conflicts with this toolkit (both provide
         # intel-oneapi-mkl et al) while the toolkit is what `ggml-sycl` (via intel-llm)
         # and `python-pytorch` actually resolve against live (2026-09-16).
-        { arch = "intel-oneapi-toolkit"; nixpkgs = null; }
+        {
+          arch = "intel-oneapi-toolkit";
+          nixpkgs = null;
+        }
         # nixpkgs has no equivalent BUNDLE (no combined oneAPI basekit derivation exists there at
         # all), so the two runtime libraries most workloads actually reach for are named
         # separately instead of left absent. This is not a 1:1 substitute for the Arch entry above
@@ -120,8 +141,14 @@
         # Advisor (development/profiling tools, ~11 GiB combined), none of which nixpkgs packages
         # at all, so a NixOS host declaring this capability gets the RUNTIME libraries a workload
         # links against, not a devtools bundle -- a real, accepted platform gap, not an oversight.
-        { arch = null; nixpkgs = "mkl"; }
-        { arch = null; nixpkgs = "oneDNN"; }
+        {
+          arch = null;
+          nixpkgs = "mkl";
+        }
+        {
+          arch = null;
+          nixpkgs = "oneDNN";
+        }
       ];
       intel.note = ''
         LIVE EVIDENCE (CORBET-ELITEBOOK, 2026-08-04, `pacman -Qi`): `intel-oneapi-basekit-2025`'s
@@ -144,8 +171,14 @@
       '';
 
       nvidia.packages = [
-        { arch = "cuda"; nixpkgs = "cudatoolkit"; }
-        { arch = "cudnn"; nixpkgs = "cudaPackages.cudnn"; }
+        {
+          arch = "cuda";
+          nixpkgs = "cudatoolkit";
+        }
+        {
+          arch = "cudnn";
+          nixpkgs = "cudaPackages.cudnn";
+        }
       ];
     };
   };
@@ -167,14 +200,22 @@
         # `openvino` attribute is the same project's own runtime build (confirmed present in the
         # pinned nixpkgs via `nix eval`), so the two sides are a real match here, unlike most of
         # this table.
-        { arch = "openvino-bin"; aur = true; nixpkgs = "openvino"; }
+        {
+          arch = "openvino-bin";
+          aur = true;
+          nixpkgs = "openvino";
+        }
         # The NPU compiler is a separate AUR package from the driver: `intel-npu-compiler` compiles
         # models for the NPU (analogous to ROCm's own HIP compiler, or CUDA's nvcc -- a build-time
         # tool, not the thing that talks to the device at runtime); `intel-npu-driver` (also AUR,
         # NOT modelled as its own entry here -- it arrives as a dependency already, see this
         # catalogue's own README pointer) is the runtime piece. nixpkgs has no equivalent compiler
         # package at all (checked live against the pinned revision) -- a real gap, not an omission.
-        { arch = "intel-npu-compiler"; aur = true; nixpkgs = null; }
+        {
+          arch = "intel-npu-compiler";
+          aur = true;
+          nixpkgs = null;
+        }
       ];
       intel.note = ''
         Deliberately STOPS here. `openvino-genai-bin` (the LLM-pipeline API layered on top of this
@@ -198,17 +239,38 @@
     '';
     vendors = {
       amd.packages = [
-        { arch = "lib32-mesa"; nixpkgs = null; }
-        { arch = "lib32-vulkan-radeon"; nixpkgs = null; }
-        { arch = "lib32-vulkan-icd-loader"; nixpkgs = null; }
+        {
+          arch = "lib32-mesa";
+          nixpkgs = null;
+        }
+        {
+          arch = "lib32-vulkan-radeon";
+          nixpkgs = null;
+        }
+        {
+          arch = "lib32-vulkan-icd-loader";
+          nixpkgs = null;
+        }
       ];
       intel.packages = [
-        { arch = "lib32-mesa"; nixpkgs = null; }
-        { arch = "lib32-vulkan-intel"; nixpkgs = null; }
-        { arch = "lib32-vulkan-icd-loader"; nixpkgs = null; }
+        {
+          arch = "lib32-mesa";
+          nixpkgs = null;
+        }
+        {
+          arch = "lib32-vulkan-intel";
+          nixpkgs = null;
+        }
+        {
+          arch = "lib32-vulkan-icd-loader";
+          nixpkgs = null;
+        }
       ];
       nvidia.packages = [
-        { arch = "lib32-nvidia-utils"; nixpkgs = null; }
+        {
+          arch = "lib32-nvidia-utils";
+          nixpkgs = null;
+        }
       ];
     };
     # Every `nixpkgs` field above is null ON PURPOSE, for every vendor -- there is no per-package
@@ -219,7 +281,11 @@
     # capability is enabled, instead of walking a package list that would have nothing real in it
     # -- the same "package list on Arch, real option on NixOS" split docs/module-layout.md
     # documents for nixdesktop's portals/gvfs roles in the infra repo.
-    nixosOption = [ "hardware" "graphics" "enable32Bit" ];
+    nixosOption = [
+      "hardware"
+      "graphics"
+      "enable32Bit"
+    ];
   };
 
   containerExposure = {
@@ -232,7 +298,10 @@
       intel.note = "Same reasoning as amd: an exposed renderD* node is sufficient for VA-API/OpenCL inside a container.";
 
       nvidia.packages = [
-        { arch = "nvidia-container-toolkit"; nixpkgs = "nvidia-container-toolkit"; }
+        {
+          arch = "nvidia-container-toolkit";
+          nixpkgs = "nvidia-container-toolkit";
+        }
       ];
       nvidia.note = "The one vendor where this genuinely differs: the proprietary userspace libraries are not in the container image by default, so the container runtime needs the toolkit's hook to inject them at start time.";
     };
@@ -246,9 +315,18 @@
       # (confirmed live: `mesa-utils` does not resolve in the pinned nixpkgs, `mesa-demos` does) --
       # the exact same shape as nixfs's documented ntfs3g/ntfs-3g divergence, just the other
       # direction (nixpkgs renamed, Arch did not follow).
-      { arch = "mesa-utils"; nixpkgs = "mesa-demos"; }
-      { arch = "libva-utils"; nixpkgs = "libva-utils"; }
-      { arch = "wayland-utils"; nixpkgs = "wayland-utils"; }
+      {
+        arch = "mesa-utils";
+        nixpkgs = "mesa-demos";
+      }
+      {
+        arch = "libva-utils";
+        nixpkgs = "libva-utils";
+      }
+      {
+        arch = "wayland-utils";
+        nixpkgs = "wayland-utils";
+      }
     ];
   };
 
@@ -256,22 +334,43 @@
     summary = "Ask this vendor's card what it is actually doing -- the telemetry needed when a contention investigation reaches the GPU itself.";
     vendors = {
       amd.packages = [
-        { arch = "rocm-smi-lib"; nixpkgs = "rocmPackages.rocm-smi"; }
-        { arch = "rocminfo"; nixpkgs = "rocmPackages.rocminfo"; }
+        {
+          arch = "rocm-smi-lib";
+          nixpkgs = "rocmPackages.rocm-smi";
+        }
+        {
+          arch = "rocminfo";
+          nixpkgs = "rocmPackages.rocminfo";
+        }
         # Not in the old toolchain.monitoring table at all -- these two are corbet-devops' own
         # hand-written GPU-observability list (infra `hosts/nixnas.nix`, added 2026-07-21 "during
         # the shared-GPU platform work", after a ComfyUI ring-timeout hang was invisible until
         # someone SSH'd in and grepped dmesg). Folding them in here is what lets that host file
         # drop its raw package list for this module -- see this repo's own README bare-metal
         # section and the infra reconciler delta for corbet-server.
-        { arch = "radeontop"; nixpkgs = "radeontop"; }
-        { arch = "amdgpu_top"; nixpkgs = "amdgpu_top"; }
-        { arch = "nvtop"; nixpkgs = "nvtopPackages.amd"; }
+        {
+          arch = "radeontop";
+          nixpkgs = "radeontop";
+        }
+        {
+          arch = "amdgpu_top";
+          nixpkgs = "amdgpu_top";
+        }
+        {
+          arch = "nvtop";
+          nixpkgs = "nvtopPackages.amd";
+        }
       ];
 
       intel.packages = [
-        { arch = "intel-gpu-tools"; nixpkgs = "intel-gpu-tools"; }
-        { arch = "nvtop"; nixpkgs = "nvtopPackages.intel"; }
+        {
+          arch = "intel-gpu-tools";
+          nixpkgs = "intel-gpu-tools";
+        }
+        {
+          arch = "nvtop";
+          nixpkgs = "nvtopPackages.intel";
+        }
       ];
       intel.note = ''
         `intel-gpu-tools`' flagship tool, `intel_gpu_top`, does NOT support the `xe` kernel driver
@@ -293,8 +392,14 @@
         # rather than a plain package everywhere else in this repo (see
         # ../modules/toolchain/nixos.nix's own header). Real on Arch, where the package is
         # standalone.
-        { arch = "nvidia-settings"; nixpkgs = null; }
-        { arch = "nvtop"; nixpkgs = "nvtopPackages.nvidia"; }
+        {
+          arch = "nvidia-settings";
+          nixpkgs = null;
+        }
+        {
+          arch = "nvtop";
+          nixpkgs = "nvtopPackages.nvidia";
+        }
       ];
     };
   };

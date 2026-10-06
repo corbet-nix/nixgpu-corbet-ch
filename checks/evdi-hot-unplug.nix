@@ -13,7 +13,11 @@ let
 in
 pkgs.runCommand "nixgpu-evdi-hot-unplug-ok"
   {
-    nativeBuildInputs = [ pkgs.gnutar pkgs.gnugrep pkgs.patch ];
+    nativeBuildInputs = [
+      pkgs.gnutar
+      pkgs.gnugrep
+      pkgs.patch
+    ];
   }
   ''
     mkdir source

@@ -53,9 +53,12 @@ let
   # Neither channel is guaranteed present (see ../../lib/catalogue.nix's own header -- this
   # catalogue genuinely uses `arch = null` and `nixpkgs = null` both), so neither can be assumed;
   # exactly one of them always is, for every real entry in the catalogue today.
-  withIdentity = entry: entry // {
-    name = if (entry.arch or null) != null then entry.arch else entry.nixpkgs;
-  };
+  withIdentity =
+    entry:
+    entry
+    // {
+      name = if (entry.arch or null) != null then entry.arch else entry.nixpkgs;
+    };
 
   enabledCapabilities = lib.filter (c: cfg.capabilities.${c}.enable) capabilityNames;
 
@@ -69,9 +72,12 @@ let
 
   # Vendor-specific entries: nothing at all when `vendor == null` -- an unselected vendor
   # contributes nothing, by construction, not by a filter that could be forgotten.
-  vendorEntries = cap:
-    if cfg.vendor == null then [ ]
-    else map withIdentity (catalogue.${cap}.vendors.${cfg.vendor}.packages or [ ]);
+  vendorEntries =
+    cap:
+    if cfg.vendor == null then
+      [ ]
+    else
+      map withIdentity (catalogue.${cap}.vendors.${cfg.vendor}.packages or [ ]);
 
   selectedEntries = lib.unique (
     lib.concatMap (cap: neutralEntries cap ++ vendorEntries cap) enabledCapabilities
@@ -106,15 +112,15 @@ let
   inventoryPciIds = lib.mapAttrsToList (_: d: d.pciId) pciInventory;
 
   wantedPciId =
-    if config.nixgpu.toolchain.vendor == null then null
-    else toolchainPciIds.${config.nixgpu.toolchain.vendor} or null;
+    if config.nixgpu.toolchain.vendor == null then
+      null
+    else
+      toolchainPciIds.${config.nixgpu.toolchain.vendor} or null;
 
   # Only a real contradiction: both sides declared, and the vendor this host wants a runtime for
   # has no card in the host's own inventory.
   vendorContradiction =
-    wantedPciId != null
-    && inventoryPciIds != [ ]
-    && !(lib.elem wantedPciId inventoryPciIds);
+    wantedPciId != null && inventoryPciIds != [ ] && !(lib.elem wantedPciId inventoryPciIds);
 in
 {
   options.nixgpu.toolchain = {
@@ -126,7 +132,13 @@ in
     '';
 
     vendor = lib.mkOption {
-      type = lib.types.nullOr (lib.types.enum [ "nvidia" "amd" "intel" ]);
+      type = lib.types.nullOr (
+        lib.types.enum [
+          "nvidia"
+          "amd"
+          "intel"
+        ]
+      );
       default = null;
       description = ''
         Which vendor's silicon this host has, or null for none.
@@ -247,7 +259,9 @@ in
         ${config.nixgpu.toolchain.vendor} runtime (PCI vendor ${wantedPciId}), but
         nixgpu.stableDevicePaths.devices lists no device with that PCI vendor ID.
 
-        Declared PCI inventory: ${lib.concatStringsSep ", " (lib.mapAttrsToList (n: d: "${n} = ${d.pciId}") pciInventory)}
+        Declared PCI inventory: ${
+          lib.concatStringsSep ", " (lib.mapAttrsToList (n: d: "${n} = ${d.pciId}") pciInventory)
+        }
 
         These are two statements about the same silicon and they disagree. One of them is a typo --
         most often a host declaration copy-pasted from a machine with a different card, where the

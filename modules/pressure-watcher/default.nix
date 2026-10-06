@@ -279,8 +279,7 @@ in
   };
 
   options.nixgpu.pressureWatcher = {
-    enable = lib.mkEnableOption
-      "the GPU pressure watcher — reactive kill-lowest-priority under VRAM pressure, desktop GTT-spill detection, and the device-plugin registration guard";
+    enable = lib.mkEnableOption "the GPU pressure watcher — reactive kill-lowest-priority under VRAM pressure, desktop GTT-spill detection, and the device-plugin registration guard";
 
     namespace = lib.mkOption {
       type = lib.types.str;
@@ -320,7 +319,9 @@ in
       # Contrast the vendor-ID catalogue in stable-device-paths, which IS a default: that
       # `amd = "0x1002"` is a true fact about AMD, not a choice about this deployment. A
       # catalogue may ship facts; a default must not ship someone else's values.
-      example = { gpu = "amd"; };
+      example = {
+        gpu = "amd";
+      };
       description = "Node selector for the DaemonSet — run the watcher only on GPU nodes.";
     };
 
@@ -430,7 +431,10 @@ in
 
     guardResources = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ "devic.es/rocm-compute" "devic.es/vcn" ];
+      default = [
+        "devic.es/rocm-compute"
+        "devic.es/vcn"
+      ];
       description = ''
         Extended resources the device plugin must keep advertising with a nonzero count. When one
         reads 0 (or vanishes) while the plugin pod is Running, the plugin pod is bounced
@@ -473,13 +477,40 @@ in
         # uses: read+delete pods (victims + plugin bounce), read nodes (allocatable for the guard),
         # read replicasets (pod -> RS -> Deployment owner walk), scale deployments (the kill action).
         clusterRoles.gpu-pressure-watcher.rules = [
-          { apiGroups = [ "" ]; resources = [ "pods" ]; verbs = [ "get" "list" "delete" ]; }
-          { apiGroups = [ "" ]; resources = [ "nodes" ]; verbs = [ "get" ]; }
-          { apiGroups = [ "apps" ]; resources = [ "replicasets" ]; verbs = [ "get" "list" ]; }
+          {
+            apiGroups = [ "" ];
+            resources = [ "pods" ];
+            verbs = [
+              "get"
+              "list"
+              "delete"
+            ];
+          }
+          {
+            apiGroups = [ "" ];
+            resources = [ "nodes" ];
+            verbs = [ "get" ];
+          }
           {
             apiGroups = [ "apps" ];
-            resources = [ "deployments" "deployments/scale" ];
-            verbs = [ "get" "list" "patch" "update" ];
+            resources = [ "replicasets" ];
+            verbs = [
+              "get"
+              "list"
+            ];
+          }
+          {
+            apiGroups = [ "apps" ];
+            resources = [
+              "deployments"
+              "deployments/scale"
+            ];
+            verbs = [
+              "get"
+              "list"
+              "patch"
+              "update"
+            ];
           }
         ];
 
@@ -489,11 +520,13 @@ in
             kind = "ClusterRole";
             name = "gpu-pressure-watcher";
           };
-          subjects = [{
-            kind = "ServiceAccount";
-            name = "gpu-pressure-watcher";
-            namespace = cfg.namespace;
-          }];
+          subjects = [
+            {
+              kind = "ServiceAccount";
+              name = "gpu-pressure-watcher";
+              namespace = cfg.namespace;
+            }
+          ];
         };
 
         configMaps.pressure-watcher-script.data."pressure-watcher.sh" = script;
@@ -507,39 +540,102 @@ in
               spec = {
                 serviceAccountName = "gpu-pressure-watcher";
                 nodeSelector = cfg.nodeSelector;
-                containers = [{
-                  name = "watcher";
-                  image = cfg.image;
-                  command = [ "bash" "/script/pressure-watcher.sh" ];
-                  env = [
-                    # The script refuses to start without this — never hard-code a node name.
-                    { name = "NODE_NAME"; valueFrom.fieldRef.fieldPath = "spec.nodeName"; }
-                    { name = "HI_WATER"; value = cfg.hiWater; }
-                    { name = "GRACE_TICKS"; value = toString cfg.graceTicks; }
-                    { name = "KILL_COOLDOWN"; value = toString cfg.killCooldownTicks; }
-                    { name = "GTT_DELTA"; value = toString cfg.gttDelta; }
-                    { name = "TICK"; value = toString cfg.tickSeconds; }
-                    { name = "DESKTOP_PRIORITY"; value = toString cfg.desktopPriority; }
-                    { name = "ENGINE_EXEMPT"; value = cfg.engineExemptValue; }
-                    { name = "BROKER_STATUS_URL"; value = cfg.brokerStatusUrl; }
-                    { name = "BROKER_PRIO"; value = toString cfg.brokerPriority; }
-                    # Bounce the device plugin when these stick at 0 (registration zombie); empty = guard off.
-                    { name = "GUARD_RESOURCES"; value = lib.concatStringsSep " " cfg.guardResources; }
-                    { name = "GUARD_LABEL"; value = cfg.guardLabel; }
-                    { name = "GUARD_NS"; value = cfg.guardNamespace; }
-                    { name = "GUARD_GRACE"; value = toString cfg.guardGraceTicks; }
-                  ];
-                  # privileged + root: the watcher reads the amdgpu sysfs counters through the
-                  # hostPath-mounted /sys — the GTT-spill signal — which is not visible otherwise.
-                  securityContext = { privileged = true; runAsUser = 0; };
-                  volumeMounts = [
-                    { name = "script"; mountPath = "/script"; }
-                    { name = "sys"; mountPath = "/host/sys"; readOnly = true; }
-                  ];
-                }];
+                containers = [
+                  {
+                    name = "watcher";
+                    image = cfg.image;
+                    command = [
+                      "bash"
+                      "/script/pressure-watcher.sh"
+                    ];
+                    env = [
+                      # The script refuses to start without this — never hard-code a node name.
+                      {
+                        name = "NODE_NAME";
+                        valueFrom.fieldRef.fieldPath = "spec.nodeName";
+                      }
+                      {
+                        name = "HI_WATER";
+                        value = cfg.hiWater;
+                      }
+                      {
+                        name = "GRACE_TICKS";
+                        value = toString cfg.graceTicks;
+                      }
+                      {
+                        name = "KILL_COOLDOWN";
+                        value = toString cfg.killCooldownTicks;
+                      }
+                      {
+                        name = "GTT_DELTA";
+                        value = toString cfg.gttDelta;
+                      }
+                      {
+                        name = "TICK";
+                        value = toString cfg.tickSeconds;
+                      }
+                      {
+                        name = "DESKTOP_PRIORITY";
+                        value = toString cfg.desktopPriority;
+                      }
+                      {
+                        name = "ENGINE_EXEMPT";
+                        value = cfg.engineExemptValue;
+                      }
+                      {
+                        name = "BROKER_STATUS_URL";
+                        value = cfg.brokerStatusUrl;
+                      }
+                      {
+                        name = "BROKER_PRIO";
+                        value = toString cfg.brokerPriority;
+                      }
+                      # Bounce the device plugin when these stick at 0 (registration zombie); empty = guard off.
+                      {
+                        name = "GUARD_RESOURCES";
+                        value = lib.concatStringsSep " " cfg.guardResources;
+                      }
+                      {
+                        name = "GUARD_LABEL";
+                        value = cfg.guardLabel;
+                      }
+                      {
+                        name = "GUARD_NS";
+                        value = cfg.guardNamespace;
+                      }
+                      {
+                        name = "GUARD_GRACE";
+                        value = toString cfg.guardGraceTicks;
+                      }
+                    ];
+                    # privileged + root: the watcher reads the amdgpu sysfs counters through the
+                    # hostPath-mounted /sys — the GTT-spill signal — which is not visible otherwise.
+                    securityContext = {
+                      privileged = true;
+                      runAsUser = 0;
+                    };
+                    volumeMounts = [
+                      {
+                        name = "script";
+                        mountPath = "/script";
+                      }
+                      {
+                        name = "sys";
+                        mountPath = "/host/sys";
+                        readOnly = true;
+                      }
+                    ];
+                  }
+                ];
                 volumes = [
-                  { name = "script"; configMap.name = "pressure-watcher-script"; }
-                  { name = "sys"; hostPath.path = "/sys"; }
+                  {
+                    name = "script";
+                    configMap.name = "pressure-watcher-script";
+                  }
+                  {
+                    name = "sys";
+                    hostPath.path = "/sys";
+                  }
                 ];
               };
             };

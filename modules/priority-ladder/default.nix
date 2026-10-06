@@ -22,14 +22,16 @@ let
   # rendering each PriorityClass via toJSON keeps this a plain data transform with no
   # external formatter dependency (mirrors the raw-YAML house style, just generated
   # in-Nix instead of read from a checked-in file).
-  toPriorityClass = name: c: builtins.toJSON {
-    apiVersion = "scheduling.k8s.io/v1";
-    kind = "PriorityClass";
-    metadata.name = name;
-    value = c.value;
-    preemptionPolicy = c.preemptionPolicy;
-    description = c.description;
-  };
+  toPriorityClass =
+    name: c:
+    builtins.toJSON {
+      apiVersion = "scheduling.k8s.io/v1";
+      kind = "PriorityClass";
+      metadata.name = name;
+      value = c.value;
+      preemptionPolicy = c.preemptionPolicy;
+      description = c.description;
+    };
 in
 {
   options.nixgpu.priorityLadder = {
@@ -46,34 +48,39 @@ in
     };
 
     classes = lib.mkOption {
-      type = lib.types.attrsOf (lib.types.submodule {
-        options = {
-          value = lib.mkOption {
-            type = lib.types.int;
-            description = ''
-              The PriorityClass numeric value. Higher always wins a scheduling conflict and can
-              preempt lower-priority pods (subject to `preemptionPolicy`). Kubernetes reserves
-              values >= 1000000000 for system use; keep application ladders well below that.
-            '';
-          };
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            value = lib.mkOption {
+              type = lib.types.int;
+              description = ''
+                The PriorityClass numeric value. Higher always wins a scheduling conflict and can
+                preempt lower-priority pods (subject to `preemptionPolicy`). Kubernetes reserves
+                values >= 1000000000 for system use; keep application ladders well below that.
+              '';
+            };
 
-          preemptionPolicy = lib.mkOption {
-            type = lib.types.enum [ "PreemptLowerPriority" "Never" ];
-            default = "PreemptLowerPriority";
-            description = ''
-              `PreemptLowerPriority` lets a pending pod at this priority evict running pods of
-              lower priority to make room. `Never` means the pod waits in the scheduler queue
-              instead of preempting anyone — appropriate for a class whose whole point is "I am
-              disposable, don't hurt anyone else to run me".
-            '';
-          };
+            preemptionPolicy = lib.mkOption {
+              type = lib.types.enum [
+                "PreemptLowerPriority"
+                "Never"
+              ];
+              default = "PreemptLowerPriority";
+              description = ''
+                `PreemptLowerPriority` lets a pending pod at this priority evict running pods of
+                lower priority to make room. `Never` means the pod waits in the scheduler queue
+                instead of preempting anyone — appropriate for a class whose whole point is "I am
+                disposable, don't hurt anyone else to run me".
+              '';
+            };
 
-          description = lib.mkOption {
-            type = lib.types.str;
-            description = "Human-readable rationale for this rung, surfaced on the PriorityClass object itself.";
+            description = lib.mkOption {
+              type = lib.types.str;
+              description = "Human-readable rationale for this rung, surfaced on the PriorityClass object itself.";
+            };
           };
-        };
-      });
+        }
+      );
       # Defaults live on the config side (see below), not here. `attrsOf` submodule
       # definitions merge attr-by-attr across definitions, but that merge only kicks
       # in once there is at least one definition; a bare option default is a single

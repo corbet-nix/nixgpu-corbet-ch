@@ -116,7 +116,11 @@ in
     };
 
     imagePullPolicy = lib.mkOption {
-      type = lib.types.enum [ "Always" "IfNotPresent" "Never" ];
+      type = lib.types.enum [
+        "Always"
+        "IfNotPresent"
+        "Never"
+      ];
       default = "IfNotPresent";
       description = ''
         Kept off `Always`/registry-dependent behavior deliberately: this
@@ -137,7 +141,9 @@ in
       # Contrast the vendor-ID catalogue in stable-device-paths, which IS a default: that
       # `amd = "0x1002"` is a true fact about AMD, not a choice about this deployment. A
       # catalogue may ship facts; a default must not ship someone else's values.
-      example = { gpu = "amd"; };
+      example = {
+        gpu = "amd";
+      };
       description = ''
         Node selector restricting the DaemonSet to nodes that actually
         carry the shared GPU. The default assumes a `gpu=amd` node label
@@ -201,7 +207,7 @@ in
 
     tolerations = lib.mkOption {
       type = lib.types.listOf lib.types.attrs;
-      default = [{ operator = "Exists"; }];
+      default = [ { operator = "Exists"; } ];
       description = ''
         Pod tolerations. Defaults to tolerate everything (`operator =
         "Exists"` with no key), matching node-critical DaemonSets like
@@ -245,32 +251,47 @@ in
                   # tenant on the node. Keep this form stable across edits; only change the
                   # *content* of a lane, never its rendering style, unless you intend the
                   # restart.
-                  args = lib.concatMap
-                    (d: [
-                      "--device"
-                      ''
-                        name: ${d.name}
-                        groups:
-                          - count: ${toString d.count}
-                            paths:
-                        ${lib.concatMapStringsSep "\n" (p: "      - path: ${p}") d.paths}
-                      ''
-                    ])
-                    cfg.devices;
+                  args = lib.concatMap (d: [
+                    "--device"
+                    ''
+                      name: ${d.name}
+                      groups:
+                        - count: ${toString d.count}
+                          paths:
+                      ${lib.concatMapStringsSep "\n" (p: "      - path: ${p}") d.paths}
+                    ''
+                  ]) cfg.devices;
                   resources = {
-                    requests = { cpu = "50m"; memory = "10Mi"; };
-                    limits = { cpu = "50m"; };
+                    requests = {
+                      cpu = "50m";
+                      memory = "10Mi";
+                    };
+                    limits = {
+                      cpu = "50m";
+                    };
                   };
                   securityContext.privileged = true; # needs raw access to the host device nodes below
                   volumeMounts = [
-                    { name = "device-plugin"; mountPath = "/var/lib/kubelet/device-plugins"; }
-                    { name = "dev"; mountPath = "/dev"; }
+                    {
+                      name = "device-plugin";
+                      mountPath = "/var/lib/kubelet/device-plugins";
+                    }
+                    {
+                      name = "dev";
+                      mountPath = "/dev";
+                    }
                   ];
                 }
               ];
               volumes = [
-                { name = "device-plugin"; hostPath.path = "/var/lib/kubelet/device-plugins"; }
-                { name = "dev"; hostPath.path = "/dev"; }
+                {
+                  name = "device-plugin";
+                  hostPath.path = "/var/lib/kubelet/device-plugins";
+                }
+                {
+                  name = "dev";
+                  hostPath.path = "/dev";
+                }
               ];
             };
           };

@@ -127,7 +127,11 @@ in
     };
 
     caddyImagePullPolicy = lib.mkOption {
-      type = lib.types.enum [ "Always" "IfNotPresent" "Never" ];
+      type = lib.types.enum [
+        "Always"
+        "IfNotPresent"
+        "Never"
+      ];
       default = "IfNotPresent";
       description = ''
         Set to `Never` if `caddyImage` is a nix-built image imported straight into the node's
@@ -137,43 +141,47 @@ in
     };
 
     apps = lib.mkOption {
-      type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
-        options = {
-          host = lib.mkOption {
-            type = lib.types.str;
-            description = "Hostname this app is reached at; matched against the request's Host header.";
-          };
+      type = lib.types.attrsOf (
+        lib.types.submodule (
+          { name, ... }: {
+            options = {
+              host = lib.mkOption {
+                type = lib.types.str;
+                description = "Hostname this app is reached at; matched against the request's Host header.";
+              };
 
-          displayName = lib.mkOption {
-            type = lib.types.str;
-            default = name;
-            description = ''
-              Human-readable name shown on the waiting page (Sablier's `.DisplayName` template
-              variable) while this app is starting up. Defaults to the attribute name used for this
-              entry in `apps`; override when the attr key is a slug you don't want surfaced to users.
-            '';
-          };
+              displayName = lib.mkOption {
+                type = lib.types.str;
+                default = name;
+                description = ''
+                  Human-readable name shown on the waiting page (Sablier's `.DisplayName` template
+                  variable) while this app is starting up. Defaults to the attribute name used for this
+                  entry in `apps`; override when the attr key is a slug you don't want surfaced to users.
+                '';
+              };
 
-          group = lib.mkOption {
-            type = lib.types.str;
-            description = ''
-              Sablier group name. Must match the `sablier.group` label on the app's own Deployment —
-              this is how Sablier's kubernetes provider knows which workload this route's waiting
-              page is waiting for.
-            '';
-          };
+              group = lib.mkOption {
+                type = lib.types.str;
+                description = ''
+                  Sablier group name. Must match the `sablier.group` label on the app's own Deployment —
+                  this is how Sablier's kubernetes provider knows which workload this route's waiting
+                  page is waiting for.
+                '';
+              };
 
-          upstream = lib.mkOption {
-            type = lib.types.str;
-            description = "Cluster-internal address (typically a Service DNS name) to proxy to once the pod is Ready.";
-          };
+              upstream = lib.mkOption {
+                type = lib.types.str;
+                description = "Cluster-internal address (typically a Service DNS name) to proxy to once the pod is Ready.";
+              };
 
-          port = lib.mkOption {
-            type = lib.types.port;
-            description = "Port on `upstream` to proxy to.";
-          };
-        };
-      }));
+              port = lib.mkOption {
+                type = lib.types.port;
+                description = "Port on `upstream` to proxy to.";
+              };
+            };
+          }
+        )
+      );
       default = { };
       description = ''
         One entry per app fronted by this waiting page. Each entry generates a Caddyfile
@@ -291,20 +299,49 @@ in
       # groups need to hibernate.
       resources.clusterRoles.sablier.rules = [
         {
-          apiGroups = [ "apps" "" ];
-          resources = [ "deployments" "deployments/scale" "statefulsets" "statefulsets/scale" ];
-          verbs = [ "patch" "get" "update" "list" "watch" ];
+          apiGroups = [
+            "apps"
+            ""
+          ];
+          resources = [
+            "deployments"
+            "deployments/scale"
+            "statefulsets"
+            "statefulsets/scale"
+          ];
+          verbs = [
+            "patch"
+            "get"
+            "update"
+            "list"
+            "watch"
+          ];
         }
         {
           apiGroups = [ "postgresql.cnpg.io" ];
           resources = [ "clusters" ];
-          verbs = [ "get" "list" "watch" "patch" ]; # patch = Sablier can hibernate an idle CNPG cluster
+          verbs = [
+            "get"
+            "list"
+            "watch"
+            "patch"
+          ]; # patch = Sablier can hibernate an idle CNPG cluster
         }
       ];
 
       resources.clusterRoleBindings.sablier = {
-        roleRef = { apiGroup = "rbac.authorization.k8s.io"; kind = "ClusterRole"; name = "sablier"; };
-        subjects = [{ kind = "ServiceAccount"; name = "sablier"; namespace = cfg.namespace; }];
+        roleRef = {
+          apiGroup = "rbac.authorization.k8s.io";
+          kind = "ClusterRole";
+          name = "sablier";
+        };
+        subjects = [
+          {
+            kind = "ServiceAccount";
+            name = "sablier";
+            namespace = cfg.namespace;
+          }
+        ];
       };
 
       # `cfg.theme` filename stem becomes the theme name Sablier looks up ("ondemand.html" → "ondemand").
@@ -317,27 +354,57 @@ in
           metadata.labels.app = "sablier";
           spec = {
             serviceAccountName = "sablier";
-            containers = [{
-              name = "sablier";
-              image = cfg.sablierImage;
-              args = [
-                "start"
-                "--provider.name=kubernetes"
-                "--strategy.dynamic.custom-themes-path=/themes"
-                "--strategy.dynamic.default-theme=ondemand"
-                "--strategy.dynamic.default-refresh-frequency=${cfg.refreshFrequency}"
-                "--logging.level=info"
-              ];
-              ports = [{ name = "http"; containerPort = 10000; }];
-              volumeMounts = [{ name = "themes"; mountPath = "/themes"; readOnly = true; }];
-              livenessProbe.httpGet = { path = "/health"; port = 10000; };
-              readinessProbe.httpGet = { path = "/health"; port = 10000; };
-              resources = {
-                requests = { cpu = "25m"; memory = "48Mi"; };
-                limits = { cpu = "250m"; memory = "128Mi"; };
-              };
-            }];
-            volumes = [{ name = "themes"; configMap.name = "sablier-themes"; }];
+            containers = [
+              {
+                name = "sablier";
+                image = cfg.sablierImage;
+                args = [
+                  "start"
+                  "--provider.name=kubernetes"
+                  "--strategy.dynamic.custom-themes-path=/themes"
+                  "--strategy.dynamic.default-theme=ondemand"
+                  "--strategy.dynamic.default-refresh-frequency=${cfg.refreshFrequency}"
+                  "--logging.level=info"
+                ];
+                ports = [
+                  {
+                    name = "http";
+                    containerPort = 10000;
+                  }
+                ];
+                volumeMounts = [
+                  {
+                    name = "themes";
+                    mountPath = "/themes";
+                    readOnly = true;
+                  }
+                ];
+                livenessProbe.httpGet = {
+                  path = "/health";
+                  port = 10000;
+                };
+                readinessProbe.httpGet = {
+                  path = "/health";
+                  port = 10000;
+                };
+                resources = {
+                  requests = {
+                    cpu = "25m";
+                    memory = "48Mi";
+                  };
+                  limits = {
+                    cpu = "250m";
+                    memory = "128Mi";
+                  };
+                };
+              }
+            ];
+            volumes = [
+              {
+                name = "themes";
+                configMap.name = "sablier-themes";
+              }
+            ];
           };
         };
       };
@@ -345,7 +412,13 @@ in
       resources.services.sablier.spec = {
         type = "ClusterIP";
         selector.app = "sablier";
-        ports = [{ name = "http"; port = 10000; targetPort = 10000; }];
+        ports = [
+          {
+            name = "http";
+            port = 10000;
+            targetPort = 10000;
+          }
+        ];
       };
     };
 
@@ -362,19 +435,48 @@ in
         template = {
           metadata.labels.app = "sablier-caddy";
           spec = {
-            containers = [{
-              name = "caddy";
-              image = cfg.caddyImage;
-              imagePullPolicy = cfg.caddyImagePullPolicy;
-              ports = [{ name = "http"; containerPort = 80; }];
-              args = [ "run" "--config" "/etc/caddy/Caddyfile" "--adapter" "caddyfile" ];
-              volumeMounts = [{ name = "config"; mountPath = "/etc/caddy"; }];
-              resources = {
-                requests = { cpu = "25m"; memory = "48Mi"; };
-                limits = { cpu = "500m"; memory = "128Mi"; };
-              };
-            }];
-            volumes = [{ name = "config"; configMap.name = "sablier-caddy-config"; }];
+            containers = [
+              {
+                name = "caddy";
+                image = cfg.caddyImage;
+                imagePullPolicy = cfg.caddyImagePullPolicy;
+                ports = [
+                  {
+                    name = "http";
+                    containerPort = 80;
+                  }
+                ];
+                args = [
+                  "run"
+                  "--config"
+                  "/etc/caddy/Caddyfile"
+                  "--adapter"
+                  "caddyfile"
+                ];
+                volumeMounts = [
+                  {
+                    name = "config";
+                    mountPath = "/etc/caddy";
+                  }
+                ];
+                resources = {
+                  requests = {
+                    cpu = "25m";
+                    memory = "48Mi";
+                  };
+                  limits = {
+                    cpu = "500m";
+                    memory = "128Mi";
+                  };
+                };
+              }
+            ];
+            volumes = [
+              {
+                name = "config";
+                configMap.name = "sablier-caddy-config";
+              }
+            ];
           };
         };
       };
@@ -382,8 +484,15 @@ in
       resources.services.sablier-caddy.spec = {
         type = "ClusterIP";
         selector.app = "sablier-caddy";
-        ports = [{ name = "http"; port = 80; targetPort = 80; }];
-      } // lib.optionalAttrs (cfg.caddyClusterIP != null) { clusterIP = cfg.caddyClusterIP; };
+        ports = [
+          {
+            name = "http";
+            port = 80;
+            targetPort = 80;
+          }
+        ];
+      }
+      // lib.optionalAttrs (cfg.caddyClusterIP != null) { clusterIP = cfg.caddyClusterIP; };
     };
   };
 }

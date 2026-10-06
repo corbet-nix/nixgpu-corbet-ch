@@ -27,7 +27,8 @@ in
 {
   inherit patches;
 
-  apply = package:
+  apply =
+    package:
     package.overrideAttrs (old: {
       patches = (old.patches or [ ]) ++ patches;
     });

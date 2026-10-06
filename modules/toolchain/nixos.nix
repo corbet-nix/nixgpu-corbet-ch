@@ -12,7 +12,12 @@
 # would fight the host's own hardware configuration and silently override choices (open vs
 # proprietary kernel module, power management, PRIME offload) that belong to whoever knows the
 # machine. The module says so rather than guessing.
-{ lib, pkgs, config, ... }:
+{
+  lib,
+  pkgs,
+  config,
+  ...
+}:
 let
   cfg = config.nixgpu.toolchain;
 
@@ -72,12 +77,15 @@ in
     # fire; caught by ../../checks/toolchain.nix's `nixos/nvidia-without-hardware-nvidia-warns`).
     # `videoDrivers` containing `"nvidia"` is the actual, canonical way a NixOS host turns the
     # driver on.
-    warnings = lib.optional (cfg.vendor == "nvidia" && !(lib.elem "nvidia" (config.services.xserver.videoDrivers or [ ]))) ''
-      nixgpu.toolchain.vendor = "nvidia" installs the CUDA/NVIDIA toolchain, but this host does not
-      appear to enable the NVIDIA driver (services.xserver.videoDrivers does not contain "nvidia").
-      The toolkit will install and CUDA will find no device at runtime. This module deliberately
-      does not configure hardware.nvidia -- driver choice (open vs proprietary, power management,
-      PRIME) belongs to the host.
-    '';
+    warnings =
+      lib.optional
+        (cfg.vendor == "nvidia" && !(lib.elem "nvidia" (config.services.xserver.videoDrivers or [ ])))
+        ''
+          nixgpu.toolchain.vendor = "nvidia" installs the CUDA/NVIDIA toolchain, but this host does not
+          appear to enable the NVIDIA driver (services.xserver.videoDrivers does not contain "nvidia").
+          The toolkit will install and CUDA will find no device at runtime. This module deliberately
+          does not configure hardware.nvidia -- driver choice (open vs proprietary, power management,
+          PRIME) belongs to the host.
+        '';
   };
 }

@@ -13,11 +13,20 @@
 # meaningful, and the check reads the RESULTING VALUES rather than asserting that evaluation
 # succeeded -- an eval that succeeds and produces the wrong text is precisely the failure being
 # guarded against.
-{ pkgs, lib ? pkgs.lib }:
+{
+  pkgs,
+  lib ? pkgs.lib,
+}:
 let
   common = { lib, ... }: {
-    options.assertions = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-    options.warnings = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
+    options.assertions = lib.mkOption {
+      type = lib.types.listOf lib.types.anything;
+      default = [ ];
+    };
+    options.warnings = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+    };
   };
 
   # The NixOS surface this module writes to. `boot.extraModprobeConfig` is `types.lines` for the
@@ -25,16 +34,30 @@ let
   # an audio quirk) and these have to CONCATENATE rather than conflict.
   nixosStub = { lib, ... }: {
     options.boot = {
-      kernelModules = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
-      extraModulePackages = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
-      extraModprobeConfig = lib.mkOption { type = lib.types.lines; default = ""; };
-      kernelPackages = lib.mkOption { type = lib.types.attrs; default = { }; };
+      kernelModules = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
+      extraModulePackages = lib.mkOption {
+        type = lib.types.listOf lib.types.anything;
+        default = [ ];
+      };
+      extraModprobeConfig = lib.mkOption {
+        type = lib.types.lines;
+        default = "";
+      };
+      kernelPackages = lib.mkOption {
+        type = lib.types.attrs;
+        default = { };
+      };
     };
     # Stands in for `pkgs.linuxPackages.evdi` -- a real derivation, because `types.package` cannot
     # be satisfied by a fake store path under a pure flake evaluation (`toDerivation` would call
     # `builtins.storePath`, which pure mode forbids). Any small free package proves the plumbing;
     # what is being checked is WHICH package ends up in extraModulePackages, not what it contains.
-    config.boot.kernelPackages = { evdi = kernelEvdi; };
+    config.boot.kernelPackages = {
+      evdi = kernelEvdi;
+    };
   };
 
   # The system-manager surface. `environment.etc` entries are modelled loosely (an attrset per
@@ -46,47 +69,62 @@ let
       default = { };
     };
     options.nixarch.packages = {
-      enable = lib.mkOption { type = lib.types.bool; default = false; };
-      aur = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
-      assumeInstalled = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+      };
+      aur = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
+      assumeInstalled = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
     };
   };
 
   kernelEvdi = pkgs.hello;
   customEvdi = pkgs.coreutils;
 
-  evalNixos = settings: lib.evalModules {
-    modules = [
-      common
-      nixosStub
-      ../modules/evdi/options.nix
-      ../modules/evdi/nixos.nix
-      { nixgpu.evdi = settings; }
-    ];
-  };
+  evalNixos =
+    settings:
+    lib.evalModules {
+      modules = [
+        common
+        nixosStub
+        ../modules/evdi/options.nix
+        ../modules/evdi/nixos.nix
+        { nixgpu.evdi = settings; }
+      ];
+    };
 
-  evalSm = settings: lib.evalModules {
-    modules = [
-      common
-      smStub
-      ../modules/evdi/options.nix
-      ../modules/evdi/system-manager.nix
-      { nixgpu.evdi = settings; }
-    ];
-  };
+  evalSm =
+    settings:
+    lib.evalModules {
+      modules = [
+        common
+        smStub
+        ../modules/evdi/options.nix
+        ../modules/evdi/system-manager.nix
+        { nixgpu.evdi = settings; }
+      ];
+    };
 
   # With the inventory module composed too, which is how a host that declares its DRM devices
   # actually looks -- the completeness warning spans the two.
-  evalWithInventory = settings: lib.evalModules {
-    modules = [
-      common
-      nixosStub
-      ../modules/stable-device-paths/options.nix
-      ../modules/evdi/options.nix
-      ../modules/evdi/nixos.nix
-      settings
-    ];
-  };
+  evalWithInventory =
+    settings:
+    lib.evalModules {
+      modules = [
+        common
+        nixosStub
+        ../modules/stable-device-paths/options.nix
+        ../modules/evdi/options.nix
+        ../modules/evdi/nixos.nix
+        settings
+      ];
+    };
 
   # Forces the modprobe line, which is the one value that READS `deviceCount` -- so a value its
   # type rejects surfaces here rather than hiding behind laziness.
@@ -95,7 +133,10 @@ let
   # hold real derivations, and deep-forcing a derivation walks its self-referential attributes
   # (`out`, `all`, `override`, ...) until the evaluator runs out of stack. The check would then
   # fail on its own harness rather than on the module.
-  accepts = settings: (builtins.tryEval (builtins.deepSeq (evalNixos settings).config.boot.extraModprobeConfig "ok")).success;
+  accepts =
+    settings:
+    (builtins.tryEval (builtins.deepSeq (evalNixos settings).config.boot.extraModprobeConfig "ok"))
+    .success;
 
   results = {
     # ── THE MODPROBE LINE: the one string whose absence is a silent no-op ───────────────────
@@ -105,8 +146,10 @@ let
     # and registers NOTHING. This module always writes the parameter; this case is what proves the
     # text is the text modprobe actually parses.
     "deviceCount renders the modprobe option line" =
-      (evalNixos { enable = true; deviceCount = 4; }).config.boot.extraModprobeConfig
-      == "options evdi initial_device_count=4\n";
+      (evalNixos {
+        enable = true;
+        deviceCount = 4;
+      }).config.boot.extraModprobeConfig == "options evdi initial_device_count=4\n";
 
     "the default deviceCount is 1, and it is still written explicitly" =
       (evalNixos { enable = true; }).config.boot.extraModprobeConfig
@@ -114,8 +157,12 @@ let
 
     # Disabled means disabled: no parameter, no module load, nothing to explain later.
     "a disabled module writes nothing at all" =
-      let c = (evalNixos { }).config; in
-      c.boot.extraModprobeConfig == "" && c.boot.kernelModules == [ ] && c.boot.extraModulePackages == [ ];
+      let
+        c = (evalNixos { }).config;
+      in
+      c.boot.extraModprobeConfig == ""
+      && c.boot.kernelModules == [ ]
+      && c.boot.extraModulePackages == [ ];
 
     "the module is loaded at boot" =
       (evalNixos { enable = true; }).config.boot.kernelModules == [ "evdi" ];
@@ -124,9 +171,20 @@ let
     # 0 is REFUSED although it is upstream's own default -- "load the module and create nothing" is
     # never a state worth declaring, and accepting it here would reintroduce the exact silent no-op
     # this module exists to remove. 16 is upstream's EVDI_DEVICE_COUNT_MAX.
-    "deviceCount = 0 is refused" = !(accepts { enable = true; deviceCount = 0; });
-    "deviceCount = 16 is accepted" = accepts { enable = true; deviceCount = 16; };
-    "deviceCount = 17 is refused" = !(accepts { enable = true; deviceCount = 17; });
+    "deviceCount = 0 is refused" =
+      !(accepts {
+        enable = true;
+        deviceCount = 0;
+      });
+    "deviceCount = 16 is accepted" = accepts {
+      enable = true;
+      deviceCount = 16;
+    };
+    "deviceCount = 17 is refused" =
+      !(accepts {
+        enable = true;
+        deviceCount = 17;
+      });
 
     # ── WHICH evdi PACKAGE ──────────────────────────────────────────────────────────────────
     # An out-of-tree module must be built against the kernel that will load it, so the default has
@@ -134,13 +192,22 @@ let
     "package = null builds the kernel's own evdi" =
       (evalNixos { enable = true; }).config.boot.extraModulePackages == [ kernelEvdi ];
     "an explicit package wins (the clang-built-kernel override case)" =
-      (evalNixos { enable = true; package = customEvdi; }).config.boot.extraModulePackages == [ customEvdi ];
+      (evalNixos {
+        enable = true;
+        package = customEvdi;
+      }).config.boot.extraModulePackages == [ customEvdi ];
 
     # ── THE ARCH PLANE ──────────────────────────────────────────────────────────────────────
     # system-manager has no `boot.*` at all, so the same two facts become the two files that
     # modprobe and systemd-modules-load already read.
     "the Arch plane writes the same modprobe parameter to /etc/modprobe.d" =
-      let e = (evalSm { enable = true; deviceCount = 3; }).config.environment.etc; in
+      let
+        e =
+          (evalSm {
+            enable = true;
+            deviceCount = 3;
+          }).config.environment.etc;
+      in
       lib.hasInfix "options evdi initial_device_count=3" e."modprobe.d/nixgpu-evdi.conf".text;
 
     "the Arch plane asks systemd-modules-load to load it" =
@@ -151,7 +218,9 @@ let
     # destination that already exists -- no error, no warning, a module that applies cleanly and
     # changes nothing.
     "both Arch entries take over an existing file" =
-      let e = (evalSm { enable = true; }).config.environment.etc; in
+      let
+        e = (evalSm { enable = true; }).config.environment.etc;
+      in
       e."modprobe.d/nixgpu-evdi.conf".replaceExisting == true
       && e."modules-load.d/nixgpu-evdi.conf".replaceExisting == true;
 
@@ -162,10 +231,15 @@ let
     # for it to install and declaring one would drag in a DKMS build that can neither build nor
     # load there.
     "archPackage = null declares no package" =
-      (evalSm { enable = true; archPackage = null; }).config.nixarch.packages.aur == [ ];
+      (evalSm {
+        enable = true;
+        archPackage = null;
+      }).config.nixarch.packages.aur == [ ];
 
     "a disabled Arch plane writes no files and declares no packages" =
-      let c = (evalSm { }).config; in
+      let
+        c = (evalSm { }).config;
+      in
       c.environment.etc == { } && c.nixarch.packages.aur == [ ];
 
     # ── THE INVENTORY-COMPLETENESS WARNING ──────────────────────────────────────────────────
@@ -177,7 +251,11 @@ let
     "creating evdi devices against a non-empty inventory that omits them warns" =
       (evalWithInventory {
         nixgpu.evdi.enable = true;
-        nixgpu.stableDevicePaths.devices.gpu0 = { vendor = "amd"; pciId = "0x1002"; vramMiB = 16384; };
+        nixgpu.stableDevicePaths.devices.gpu0 = {
+          vendor = "amd";
+          pciId = "0x1002";
+          vramMiB = 16384;
+        };
       }).config.warnings != [ ];
 
     # Silent once it IS declared -- and note the shape it has to be declared in: platform bus,
@@ -186,8 +264,15 @@ let
       (evalWithInventory {
         nixgpu.evdi.enable = true;
         nixgpu.stableDevicePaths.devices = {
-          gpu0 = { vendor = "amd"; pciId = "0x1002"; vramMiB = 16384; };
-          evdi = { bus = "platform"; driver = "evdi"; };
+          gpu0 = {
+            vendor = "amd";
+            pciId = "0x1002";
+            vramMiB = 16384;
+          };
+          evdi = {
+            bus = "platform";
+            driver = "evdi";
+          };
         };
       }).config.warnings == [ ];
 
@@ -199,14 +284,18 @@ let
 
     "a disabled evdi is silent whatever the inventory says" =
       (evalWithInventory {
-        nixgpu.stableDevicePaths.devices.gpu0 = { vendor = "amd"; pciId = "0x1002"; vramMiB = 16384; };
+        nixgpu.stableDevicePaths.devices.gpu0 = {
+          vendor = "amd";
+          pciId = "0x1002";
+          vramMiB = 16384;
+        };
       }).config.warnings == [ ];
   };
 
   failed = lib.attrNames (lib.filterAttrs (_: passed: !passed) results);
 in
-if failed == [ ]
-then pkgs.runCommand "nixgpu-evdi-ok" { } "touch $out"
+if failed == [ ] then
+  pkgs.runCommand "nixgpu-evdi-ok" { } "touch $out"
 else
   throw ''
     nixgpu: evdi module is wrong. Failing assertions:

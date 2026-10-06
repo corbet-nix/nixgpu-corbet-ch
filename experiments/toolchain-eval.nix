@@ -9,7 +9,9 @@
 # checking it would force those attributes to exist in whatever nixpkgs is in scope -- which turns
 # a cheap eval into a package-set compatibility test against a moving target. The shapes are
 # verified instead by the nixos.nix module parsing and by its own vendor table being total.
-{ nixpkgs ? <nixpkgs> }:
+{
+  nixpkgs ? <nixpkgs>,
+}:
 let
   lib = (import nixpkgs { }).lib;
 
@@ -22,20 +24,35 @@ let
     };
   };
 
-  arch = settings: (lib.evalModules {
-    modules = [
-      ../modules/toolchain/options.nix
-      ../modules/toolchain/system-manager.nix
-      pacmanStub
-      { nixgpu.toolchain = settings; }
-    ];
-  }).config.nixarch.packages.pacman;
+  arch =
+    settings:
+    (lib.evalModules {
+      modules = [
+        ../modules/toolchain/options.nix
+        ../modules/toolchain/system-manager.nix
+        pacmanStub
+        { nixgpu.toolchain = settings; }
+      ];
+    }).config.nixarch.packages.pacman;
 in
 rec {
-  amdFull = arch { enable = true; vendor = "amd"; };
-  amdNoSdk = arch { enable = true; vendor = "amd"; sdk = false; };
-  nvidiaFull = arch { enable = true; vendor = "nvidia"; };
-  disabled = arch { enable = false; vendor = "amd"; };
+  amdFull = arch {
+    enable = true;
+    vendor = "amd";
+  };
+  amdNoSdk = arch {
+    enable = true;
+    vendor = "amd";
+    sdk = false;
+  };
+  nvidiaFull = arch {
+    enable = true;
+    vendor = "nvidia";
+  };
+  disabled = arch {
+    enable = false;
+    vendor = "amd";
+  };
   noVendor = arch { enable = true; };
 
   # Real vendor package names. If these drift, a real machine gets the wrong multi-gigabyte install.
@@ -44,9 +61,7 @@ rec {
     && lib.elem "rocm-opencl-sdk" amdFull
     && lib.elem "rocm-smi-lib" amdFull;
   nvidiaNamesIntact =
-    lib.elem "cuda" nvidiaFull
-    && lib.elem "cudnn" nvidiaFull
-    && lib.elem "nvidia-utils" nvidiaFull;
+    lib.elem "cuda" nvidiaFull && lib.elem "cudnn" nvidiaFull && lib.elem "nvidia-utils" nvidiaFull;
 
   # The split is the point: dropping the SDK must leave monitoring behind, not empty the list.
   # A cluster node running prebuilt images wants exactly this shape.

@@ -2,7 +2,12 @@
 # modules/displaylink/nixos.nix — the NixOS implementation of nixgpu.displaylink.
 #
 # One long-running system service, and the interesting part is entirely in what it depends on.
-{ lib, pkgs, config, ... }:
+{
+  lib,
+  pkgs,
+  config,
+  ...
+}:
 let
   cfg = config.nixgpu.displaylink;
 
@@ -20,14 +25,13 @@ let
   # from the same evdi derivation, and taking it costs nothing. Falls back to the kernel's own
   # evdi, which is exactly what `nixgpu.evdi` would have used.
   evdiPackage =
-    if (config.nixgpu.evdi.package or null) != null
-    then config.nixgpu.evdi.package
-    else config.boot.kernelPackages.evdi;
+    if (config.nixgpu.evdi.package or null) != null then
+      config.nixgpu.evdi.package
+    else
+      config.boot.kernelPackages.evdi;
 
   package =
-    if cfg.package != null
-    then cfg.package
-    else pkgs.displaylink.override { evdi = evdiPackage; };
+    if cfg.package != null then cfg.package else pkgs.displaylink.override { evdi = evdiPackage; };
 
   binary = if cfg.binary != null then cfg.binary else "${package}/bin/DisplayLinkManager";
 

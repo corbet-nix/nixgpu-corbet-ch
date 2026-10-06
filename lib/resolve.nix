@@ -23,31 +23,35 @@ rec {
   # Official-repo pacman names. `aur = true` entries are held back for aurPackages below: `pacman
   # -S` cannot resolve an AUR name and fails the WHOLE transaction on "target not found", taking
   # every other package in the same converge with it.
-  archPackages = selected:
-    lib.unique (map (t: t.arch)
-      (lib.filter (t: (t.arch or null) != null && !(t.aur or false)) selected));
+  archPackages =
+    selected:
+    lib.unique (
+      map (t: t.arch) (lib.filter (t: (t.arch or null) != null && !(t.aur or false)) selected)
+    );
 
-  aurPackages = selected:
-    lib.unique (map (t: t.arch)
-      (lib.filter (t: (t.arch or null) != null && (t.aur or false)) selected));
+  aurPackages =
+    selected:
+    lib.unique (
+      map (t: t.arch) (lib.filter (t: (t.arch or null) != null && (t.aur or false)) selected)
+    );
 
   # nixpkgs attribute names -- what the NixOS backend installs. Gated on nixpkgs being present at
   # all: unlike nixfs, where every real entry carries one, this catalogue has genuine gaps
   # (gaming32's lib32-* entries, the Vulkan ICD entries, intel-npu-compiler) with nothing to name.
-  packageNames = selected:
-    lib.unique (map (t: t.nixpkgs) (lib.filter (t: (t.nixpkgs or null) != null) selected));
+  packageNames =
+    selected: lib.unique (map (t: t.nixpkgs) (lib.filter (t: (t.nixpkgs or null) != null) selected));
 
   # Selected entries with no Arch package at all (official repo or AUR) -- named by the entry's own
   # `name` (its catalogue identity), the same discipline nixfs's `unavailableOnArch` uses. Empty for
   # the real catalogue today; kept alive by a fixture in ../checks/toolchain.nix.
-  unavailableOnArch = selected:
-    lib.unique (map (t: t.name) (lib.filter (t: (t.arch or null) == null) selected));
+  unavailableOnArch =
+    selected: lib.unique (map (t: t.name) (lib.filter (t: (t.arch or null) == null) selected));
 
   # The mirror image, named the same way nixoffice's sibling function is (see that repo's own
   # lib/resolve.nix header for the bug this split exists to prevent: a filter that names entries by
   # a channel they might not have cannot report the entries that lack it). NOT empty for the real
   # catalogue -- gaming32 and several `display` entries genuinely have no nixpkgs equivalent, which
   # is exactly the case nixfs never had to model at all.
-  unavailableOnNixos = selected:
-    lib.unique (map (t: t.name) (lib.filter (t: (t.nixpkgs or null) == null) selected));
+  unavailableOnNixos =
+    selected: lib.unique (map (t: t.name) (lib.filter (t: (t.nixpkgs or null) == null) selected));
 }

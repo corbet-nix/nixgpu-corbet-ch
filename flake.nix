@@ -32,7 +32,13 @@
     };
   };
 
-  outputs = { self, nixpkgs, nixidy, nixhost }:
+  outputs =
+    {
+      self,
+      nixpkgs,
+      nixidy,
+      nixhost,
+    }:
     let
       systems = [ "x86_64-linux" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems f;
@@ -82,25 +88,37 @@
         # laptop with a single card hits the identical hazard the moment a DisplayLink dock adds an
         # `evdi` node.
         stableDevicePaths = { ... }: {
-          imports = [ ./modules/stable-device-paths/options.nix ./modules/stable-device-paths/nixos.nix ];
+          imports = [
+            ./modules/stable-device-paths/options.nix
+            ./modules/stable-device-paths/nixos.nix
+          ];
         };
 
         # The vendor compute runtime (CUDA / ROCm / oneAPI class), resolved to nixpkgs attributes.
         toolchain = { ... }: {
-          imports = [ ./modules/toolchain/options.nix ./modules/toolchain/nixos.nix ];
+          imports = [
+            ./modules/toolchain/options.nix
+            ./modules/toolchain/nixos.nix
+          ];
         };
 
         # evdi: the virtual DRM device a DisplayLink dock draws through. A GPU-contention fact,
         # not a peripheral -- it takes DRM minors and renumbers every card probed after it.
         evdi = { ... }: {
-          imports = [ ./modules/evdi/options.nix ./modules/evdi/nixos.nix ];
+          imports = [
+            ./modules/evdi/options.nix
+            ./modules/evdi/nixos.nix
+          ];
         };
 
         # DisplayLinkManager: evdi's proprietary userland. A SEPARATE module from `evdi` on
         # purpose -- the two halves are independently placeable, and in the container case they do
         # not even run on the same system.
         displaylink = { ... }: {
-          imports = [ ./modules/displaylink/options.nix ./modules/displaylink/nixos.nix ];
+          imports = [
+            ./modules/displaylink/options.nix
+            ./modules/displaylink/nixos.nix
+          ];
         };
 
         default = self.nixosModules.stableDevicePaths;
@@ -111,7 +129,10 @@
       # reconciler installs it. Only one module in the class, so it is trivially the default.
       systemManagerModules = {
         toolchain = { ... }: {
-          imports = [ ./modules/toolchain/options.nix ./modules/toolchain/system-manager.nix ];
+          imports = [
+            ./modules/toolchain/options.nix
+            ./modules/toolchain/system-manager.nix
+          ];
         };
 
         # Same mechanism as nixosModules.stableDevicePaths, written through environment.etc
@@ -119,7 +140,10 @@
         # DRM renumbering -- a DisplayLink dock inserts an `evdi` node and shifts everything
         # after it, which is exactly how this surfaced on a two-GPU host on 2026-07-29.
         stableDevicePaths = { ... }: {
-          imports = [ ./modules/stable-device-paths/options.nix ./modules/stable-device-paths/system-manager.nix ];
+          imports = [
+            ./modules/stable-device-paths/options.nix
+            ./modules/stable-device-paths/system-manager.nix
+          ];
         };
 
         # evdi on a foreign distribution: the module parameter and the load-at-boot instruction as
@@ -127,7 +151,10 @@
         # nixarch.systemManagerModules.packages -- see that plane's header for why that
         # requirement cannot be made conditional.
         evdi = { ... }: {
-          imports = [ ./modules/evdi/options.nix ./modules/evdi/system-manager.nix ];
+          imports = [
+            ./modules/evdi/options.nix
+            ./modules/evdi/system-manager.nix
+          ];
         };
 
         # DisplayLinkManager on Arch, where pacman owns the binary and the unit. `probeFact` is
@@ -171,12 +198,12 @@
       # It does NOT prove the modules arbitrate correctly on real hardware. That
       # needs a card and a contended workload; this needs neither. The two claims
       # are kept apart deliberately — see the README's status section.
-      checks = forAllSystems (system:
+      checks = forAllSystems (
+        system:
         let
           env = nixidy.lib.mkEnv {
             pkgs = nixpkgs.legacyPackages.${system};
-            modules = nixpkgs.lib.attrValues self.nixidyModules
-              ++ [ ./examples/all/values.nix ];
+            modules = nixpkgs.lib.attrValues self.nixidyModules ++ [ ./examples/all/values.nix ];
           };
         in
         {
@@ -215,8 +242,9 @@
             pkgs = nixpkgs.legacyPackages.${system};
             inherit nixpkgs system;
           };
-        });
+        }
+      );
 
-      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixpkgs-fmt);
+      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-rfc-style);
     };
 }

@@ -77,9 +77,9 @@ let
   # repo -- the failure this guards against is "not imported", and there is no cross-repo rename
   # to be blind to (the option and its reader ship and version together).
   inventory = config.nixgpu.stableDevicePaths.devices or { };
-  evdiDeclared = lib.any
-    (d: (d.bus or "pci") == "platform" && (d.driver or null) == "evdi")
-    (lib.attrValues inventory);
+  evdiDeclared = lib.any (d: (d.bus or "pci") == "platform" && (d.driver or null) == "evdi") (
+    lib.attrValues inventory
+  );
 in
 {
   options.nixgpu.evdi = {
