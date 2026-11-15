@@ -30,6 +30,15 @@ for the card. `nixosModules` / `systemManagerModules`:
 - `displaylink/` — DisplayLinkManager, evdi's proprietary userland. Separate
   from `evdi/` because the two halves are independently placeable — kernel on
   the metal, userland wherever the desktop is
+- `conductor/` — the DEPLOYMENT of `cdct`, the VM/GPU conductor (software: the
+  `cdct` crate): a socket-activated `cdct serve` (Unix socket, group-restricted,
+  own state directory), its policy (RAM claim, swap, ladder) generated from
+  options, and the declared GPU inventory (which PCI functions form the card;
+  IOMMU groups are never declared, `clnx` reads them live). Off by default and
+  enabled on no host yet; enable with `nixgpu.conductor.enable = true` plus
+  `nixgpu.conductor.gpu.functions`. `packages.<system>.cdct` / `cdct-tray`
+  build the crate from its locked forge source. The `pressure-watcher` module
+  is untouched; the switch-over to the conductor comes later.
 - `toolchain/` — vendor × capability × platform: which silicon this host has
   and what it wants to DO with it (display, hardware video, compute, AI
   inference, 32-bit gaming, container exposure, probes, diagnostics), each resolved to

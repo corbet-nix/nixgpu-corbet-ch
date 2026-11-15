@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Evaluates modules/conductor/ against stub host options and reads the RESULTING VALUES (the
+# rendered config, the inventory, the unit settings, the assertions) -- never "evaluation succeeded".
+# A deployment module that renders the wrong policy still evaluates; this is what catches it.
+{ pkgs, conductor }:
+let
+  lib = pkgs.lib;
+
+  stub =
+    { lib, ... }:
+    {
+      options = {
+        assertions = lib.mkOption {
+          type = lib.types.listOf lib.types.anything;
+          default = [ ];
+        };
+        networking.hostName = lib.mkOption { type = lib.types.str; default = "testhost"; };
+        environment.etc = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
+        environment.systemPackages = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
+        users.users = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
+        users.groups = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
+        systemd.sockets = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
+        systemd.services = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
+        systemd.tmpfiles.rules = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
+      };
+    };
+
+  evalWith =
+    extra:
+    (lib.evalModules {
+      specialArgs = { inherit pkgs; };
+      modules = [
+        stub
+        conductor
+        { nixgpu.conductor.package = pkgs.hello; }
+        extra
+      ];
+    }).config;
+
+  good = {
+    nixgpu.conductor = {
+      enable = true;
+      gpu.name = "rx6800";
+      gpu.functions = [
+        { address = "0000:0a:00.1"; role = "audio"; }
+        { address = "0000:0a:00.0"; role = "video"; }
+      ];
+      instances.windows-desktop = {
+        class = "desktop";
+        guestOs = "windows";
+        install = "windows";
+        memoryMiB = 24576;
+      };
+      targets.windows = { label = "Boot Windows"; kernel = "windows-desktop"; holder = "Windows"; };
+      targets.linux = { label = "Back to Linux"; kernel = "host"; };
+      policy.memory.swap.maxGapMiB = 4096;
+      policy.ladder.graceTicks = 3;
+    };
+  };
+
+  on = evalWith good;
+  off = evalWith { };
+  cfgJson = builtins.fromJSON on.environment.etc."cdct/config.json".source.text;
+  invJson = builtins.fromJSON on.environment.etc."nixgpu/gpu-inventory.json".source.text;
+  failing = extra: lib.filter (a: !a.assertion) (evalWith extra).assertions;
+  bad = patch: failing (lib.recursiveUpdate good patch);
+
+  cases = {
+    "off by default: no unit, no file, no assertion" =
+      off.systemd.services == { } && off.systemd.sockets == { } && off.environment.etc == { } && off.assertions == [ ];
+    "a good config raises no assertion" = failing good == [ ];
+    "socket is group-restricted and activated" =
+      on.systemd.sockets.cdct.socketConfig.SocketMode == "0660"
+      && on.systemd.sockets.cdct.socketConfig.SocketGroup == "cdct"
+      && on.systemd.sockets.cdct.listenStreams == [ "/run/cdct/control.sock" ];
+    "service is bound to the socket and gets the config" =
+      on.systemd.services.cdct.requires == [ "cdct.socket" ]
+      && on.systemd.services.cdct.environment.CDCT_CONFIG == "/etc/cdct/config.json";
+    "service has a state directory" = on.systemd.services.cdct.serviceConfig.StateDirectory == "cdct";
+    "mode is rendered as the number 0o660" = cfgJson.socket_mode == 432;
+    "state path derives from stateDir" = cfgJson.state == "/var/lib/cdct/holders.json";
+    "policy: RAM claim and swap" =
+      cfgJson.policy.memory.gpu_vm_claim_mib == 24576
+      && cfgJson.policy.memory.swap.max_gap_mib == 4096
+      && cfgJson.policy.memory.swap.enabled == true;
+    "policy: ladder" = cfgJson.policy.gpu.grace_ticks == 3 && cfgJson.policy.gpu.cooldown_secs == 18;
+    "policy has no CPU knob (admission gates RAM and PSI only)" =
+      !(lib.any (n: lib.hasInfix "cpu" n) (lib.attrNames cfgJson.policy.memory ++ lib.attrNames cfgJson.policy.gpu));
+    "instance channel defaults under channelDir" =
+      (lib.head cfgJson.instances).channel == "/run/cdct/channels/windows-desktop.sock";
+    "instance carries class and guest os" =
+      (lib.head cfgJson.instances).class == "desktop" && (lib.head cfgJson.instances).guest_os == "windows";
+    "targets name their kernel" =
+      lib.any (t: t.name == "windows" && t.kernel == { guest = "windows-desktop"; }) cfgJson.targets
+      && lib.any (t: t.name == "linux" && t.kernel == "host") cfgJson.targets;
+    "inventory is sorted and names the card" =
+      invJson.name == "rx6800" && map (f: f.address) invJson.functions == [ "0000:0a:00.0" "0000:0a:00.1" ];
+    "gpu_device in the config is the inventory name" = cfgJson.gpu_device == "rx6800";
+    "empty GPU inventory is refused" = bad { nixgpu.conductor.gpu.functions = lib.mkForce [ ]; } != [ ];
+    "two video functions are refused" =
+      bad { nixgpu.conductor.gpu.functions = lib.mkForce [
+        { address = "0000:0a:00.0"; role = "video"; }
+        { address = "0000:0a:00.1"; role = "video"; }
+      ]; } != [ ];
+    "functions of two slots are refused" =
+      bad { nixgpu.conductor.gpu.functions = lib.mkForce [
+        { address = "0000:0a:00.0"; role = "video"; }
+        { address = "0000:0b:00.1"; role = "audio"; }
+      ]; } != [ ];
+    "a target naming an unknown instance is refused" =
+      bad { nixgpu.conductor.targets.mac = { label = "Boot macOS"; kernel = "nope"; }; } != [ ];
+    "a desktop instance with another RAM claim is refused" =
+      bad { nixgpu.conductor.instances.windows-desktop.memoryMiB = 16384; } != [ ];
+    "swap some below full is refused" = bad { nixgpu.conductor.policy.memory.swap.someAvg10Limit = 1; } != [ ];
+    "stateDir outside /var/lib is refused" = bad { nixgpu.conductor.stateDir = "/srv/cdct"; } != [ ];
+  };
+
+  failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) cases);
+in
+pkgs.runCommand "nixgpu-conductor-check" { } (
+  if failed == [ ] then
+    ''echo "${toString (lib.length (lib.attrNames cases))} conductor checks passed" > $out''
+  else
+    ''
+      echo "conductor checks FAILED:" >&2
+      ${lib.concatMapStringsSep "\n" (n: "echo ' - ${n}' >&2") failed}
+      exit 1
+    ''
+)

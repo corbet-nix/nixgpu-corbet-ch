@@ -30,6 +30,14 @@
       url = "git+https://git.corbet.ch/corbet-nix/nixhost-corbet-ch.git";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # The conductor's source, locked here and only here: the packages below build exactly this
+    # revision from its committed Cargo.lock. Not a flake (the crate has none); it moves with
+    # `nix flake update cdct-src`.
+    cdct-src = {
+      url = "git+https://git.corbet.ch/corbet-infra/cdct.git";
+      flake = false;
+    };
   };
 
   outputs =
@@ -38,6 +46,7 @@
       nixpkgs,
       nixidy,
       nixhost,
+      cdct-src,
     }:
     let
       systems = [ "x86_64-linux" ];
@@ -93,6 +102,19 @@
             ./modules/stable-device-paths/nixos.nix
           ];
         };
+
+        # The conductor (`cdct serve`, socket-activated), its policy generated from options, and the
+        # GPU device inventory it and `clnx` read. DEPLOYMENT only -- the software is the `cdct`
+        # crate. Off until a host sets `nixgpu.conductor.enable`; no host does yet.
+        conductor =
+          { pkgs, lib, ... }:
+          {
+            imports = [
+              ./modules/conductor/options.nix
+              ./modules/conductor/nixos.nix
+            ];
+            config.nixgpu.conductor.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.cdct;
+          };
 
         # The vendor compute runtime (CUDA / ROCm / oneAPI class), resolved to nixpkgs attributes.
         toolchain = { ... }: {
@@ -198,6 +220,16 @@
       # It does NOT prove the modules arbitrate correctly on real hardware. That
       # needs a card and a contended workload; this needs neither. The two claims
       # are kept apart deliberately — see the README's status section.
+      # The Rust crates of the VM/GPU system that belong to the arbiter's deployment home. `cdct-tray`
+      # is the optional tray client (a separate, feature-gated binary with GUI libraries).
+      packages = forAllSystems (system: {
+        cdct = nixpkgs.legacyPackages.${system}.callPackage ./packages/cdct.nix { src = cdct-src; };
+        cdct-tray = nixpkgs.legacyPackages.${system}.callPackage ./packages/cdct.nix {
+          src = cdct-src;
+          withTray = true;
+        };
+      });
+
       checks = forAllSystems (
         system:
         let
@@ -238,6 +270,11 @@
           # ./modules/toolchain/). Not covered by any check above -- `all-modules-render` renders
           # only `nixidyModules` (Level 2/edge), and `toolchain` is Level 1, offered on both the
           # NixOS and system-manager planes like stableDevicePaths/evdi/displaylink above.
+          conductor = import ./checks/conductor.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit (self.nixosModules) conductor;
+          };
+
           toolchain = import ./checks/toolchain.nix {
             pkgs = nixpkgs.legacyPackages.${system};
             inherit nixpkgs system;
