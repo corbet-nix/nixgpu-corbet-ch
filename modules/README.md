@@ -36,7 +36,7 @@ for the card. `nixosModules` / `systemManagerModules`:
   options, and the declared GPU inventory (which PCI functions form the card;
   IOMMU groups are never declared, `clnx` reads them live). Off by default and
   enabled on no host yet; enable with `nixgpu.conductor.enable = true` plus
-  `nixgpu.conductor.gpu.functions`. `packages.<system>.cdct` / `cdct-tray`
+  `nixgpu.conductor.gpu.functions`. `packages.<system>.cdct` (and `cdct-tray` once the locked source has the feature)
   build the crate from its locked forge source. The `pressure-watcher` module
   is untouched; the switch-over to the conductor comes later.
 - `toolchain/` — vendor × capability × platform: which silicon this host has

@@ -220,15 +220,26 @@
       # It does NOT prove the modules arbitrate correctly on real hardware. That
       # needs a card and a contended workload; this needs neither. The two claims
       # are kept apart deliberately — see the README's status section.
-      # The Rust crates of the VM/GPU system that belong to the arbiter's deployment home. `cdct-tray`
-      # is the optional tray client (a separate, feature-gated binary with GUI libraries).
-      packages = forAllSystems (system: {
-        cdct = nixpkgs.legacyPackages.${system}.callPackage ./packages/cdct.nix { src = cdct-src; };
-        cdct-tray = nixpkgs.legacyPackages.${system}.callPackage ./packages/cdct.nix {
-          src = cdct-src;
-          withTray = true;
-        };
-      });
+      # The Rust crates of the VM/GPU system that belong to the arbiter's deployment home.
+      # `cdct-tray` is the optional tray client (a separate, feature-gated binary with GUI
+      # libraries). It is offered as soon as the locked cdct source declares the `tray` feature --
+      # read from its Cargo.toml, so there is no switch to remember when `cdct-src` is updated.
+      packages = forAllSystems (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          hasTray = (pkgs.lib.importTOML "${cdct-src}/Cargo.toml").features or { } ? tray;
+        in
+        {
+          cdct = pkgs.callPackage ./packages/cdct.nix { src = cdct-src; };
+        }
+        // pkgs.lib.optionalAttrs hasTray {
+          cdct-tray = pkgs.callPackage ./packages/cdct.nix {
+            src = cdct-src;
+            withTray = true;
+          };
+        }
+      );
 
       checks = forAllSystems (
         system:
