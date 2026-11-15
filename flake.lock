@@ -3,11 +3,11 @@
     "cdct-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1794734264,
-        "narHash": "sha256-oUoV2MyZYQjqvgUNSlCt+5vYB1k7oM/VXh3+080o9dU=",
+        "lastModified": 1794749569,
+        "narHash": "sha256-MIb2fA+ibAdRarMx3bCNeIJ+7m1+Pv6Wv6ckDwf5lQQ=",
         "ref": "refs/heads/main",
-        "rev": "1ebddd5d2f545ccad0f74a2b9ed96d26e191701b",
-        "revCount": 14,
+        "rev": "b12e89af01ffa58a2e5c099bc5abfb7cf7cbd260",
+        "revCount": 27,
         "type": "git",
         "url": "https://git.corbet.ch/corbet-infra/cdct.git"
       },

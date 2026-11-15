@@ -51,6 +51,10 @@ rec {
         // lib.optionalAttrs (i.residentMiB != null) { resident_mib = i.residentMiB; }
         // lib.optionalAttrs (i.channel != null) { channel = toString i.channel; }
       ) cfg.instances;
+      tenants = lib.mapAttrsToList (id: t: {
+        inherit id;
+        inherit (t) ladder;
+      }) cfg.tenants;
       targets = lib.mapAttrsToList (name: t: {
         inherit name;
         inherit (t) label holder;

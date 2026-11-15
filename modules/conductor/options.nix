@@ -288,6 +288,35 @@ in
       '';
     };
 
+    tenants = mkOption {
+      type = types.attrsOf (
+        types.submodule {
+          options.ladder = mkOption {
+            type = types.enum [
+              "gpu-desktop"
+              "gpu-interactive"
+              "gpu-besteffort"
+            ];
+            description = "The tenant's rung on the GPU ladder.";
+          };
+        }
+      );
+      default = { };
+      example = lib.literalExpression ''
+        {
+          desktop-session.ladder = "gpu-desktop";
+          "serving/model-server".ladder = "gpu-interactive";
+        }
+      '';
+      description = ''
+        The host tenants of the card (name = the tenant's name in the platform: a desktop
+        session, or `namespace/name` of a GPU workload). While the host kernel holds the card
+        they are observed as running, so a guest switch stops each of them (lowest rung first)
+        and the switch back restores exactly the ones it displaced. A tenant the runtime reads
+        at zero replicas holds nothing and is skipped. Concrete tenants are host data.
+      '';
+    };
+
     targets = mkOption {
       type = types.attrsOf targetType;
       default = { };

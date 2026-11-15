@@ -53,6 +53,8 @@ let
       };
       targets.windows = { label = "Boot Windows"; kernel = "windows-desktop"; holder = "Windows"; };
       targets.linux = { label = "Back to Linux"; kernel = "host"; };
+      tenants.desktop-session.ladder = "gpu-desktop";
+      tenants."serving/model-server".ladder = "gpu-interactive";
       policy.memory.swap.maxGapMiB = 4096;
       policy.ladder.graceTicks = 3;
     };
@@ -96,6 +98,11 @@ let
     "inventory is sorted and names the card" =
       invJson.name == "rx6800" && map (f: f.address) invJson.functions == [ "0000:0a:00.0" "0000:0a:00.1" ];
     "gpu_device in the config is the inventory name" = cfgJson.gpu_device == "rx6800";
+    "tenants carry their name and ladder rung" =
+      lib.any (t: t.id == "desktop-session" && t.ladder == "gpu-desktop") cfgJson.tenants
+      && lib.any (t: t.id == "serving/model-server" && t.ladder == "gpu-interactive") cfgJson.tenants;
+    "no tenant is declared by default" =
+      (builtins.fromJSON (evalWith (lib.recursiveUpdate good { nixgpu.conductor.tenants = lib.mkForce { }; })).environment.etc."cdct/config.json".source.text).tenants == [ ];
     "empty GPU inventory is refused" = bad { nixgpu.conductor.gpu.functions = lib.mkForce [ ]; } != [ ];
     "two video functions are refused" =
       bad { nixgpu.conductor.gpu.functions = lib.mkForce [
