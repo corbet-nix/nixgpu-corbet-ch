@@ -14,6 +14,8 @@
   gtk3,
   libayatana-appindicator,
   xdotool,
+  wayland,
+  libxkbcommon,
   src,
   withTray ? false,
 }:
@@ -39,6 +41,17 @@ rustPlatform.buildRustPackage {
     libayatana-appindicator
     xdotool
   ];
+
+  # winit opens the Wayland client and xkbcommon libraries at run time (dlopen), so they go on the
+  # tray's RUNPATH; without them it exits with `NoWaylandLib` in a Wayland session.
+  postFixup = lib.optionalString withTray ''
+    patchelf --add-rpath ${
+      lib.makeLibraryPath [
+        wayland
+        libxkbcommon
+      ]
+    } $out/bin/cdct-tray
+  '';
 
   # The crate's tests run in its own CI (and the daemon test binds sockets, which the build sandbox
   # may refuse); the package build only has to prove the source compiles from its lock file.
