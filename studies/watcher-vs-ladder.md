@@ -1,0 +1,56 @@
+# Can the conductor's ladder replace `pressure-watcher`?
+
+The record of one question, kept current until it is closed: does the live
+ladder of the VM/GPU conductor (`cdct` decides; `cwld follow` observes and
+executes, with `clnx` reading the Linux facts) cover everything the
+`pressure-watcher` module does? The module is removed only when every row
+below is covered, and until then it stays in this repository unchanged.
+
+Read at cdct `26af7ed`, clnx `3793732`, cwld `83c8b63` and this repository's
+`modules/conductor` on 2026-11-17. On the production host the watcher's
+deployment was retired on 2026-11-16 in favour of the ladder. That is the
+host's decision; it does not decide what this repository offers.
+
+## Covered
+
+| Watcher capability | Ladder | Evidence |
+|---|---|---|
+| Starved pod: a managed tenant not Ready for `graceTicks` while VRAM is above `hiWater` | `PodNotReady`: a tenant with `readyReplicas < replicas`, counted in consecutive observations, `grace_ticks` 2 | cwld `src/ladder.rs` (`Counters::observation`); cdct `src/gpu.rs` (`StarvationSignal::is_graced`) |
+| The trigger must outrank the victim; never act without a lower-priority candidate; the lowest-priority running tenant leaves | The same gates in the same order; ties break on the tenant name | cdct `decide_ladder` (`NoLowerPriorityTenant`) |
+| Scale the owning Deployment to 0 | A Deployment or StatefulSet to 0, with Argo CD's reconcile held for its namespace | clnx `src/backends/kube.rs` (`set_replicas`, `set_skip_reconcile`); shed proven on a real Deployment |
+| Cooldown after a kill (3 ticks, about 18 s) | `cooldown_secs` 18, a deadline in time instead of a tick count | cdct `src/policy.rs` (`cooldown_until`) |
+| `hiWater` 0.85, `gttDelta` 64 MiB, `graceTicks` 2, `desktopPriority` 2000000, `brokerPriority` 1000 | The same defaults, exposed as `nixgpu.conductor` policy options | cdct `GpuPolicy::default`; `modules/conductor/options.nix` (`vramFullFraction`, `gttDeltaBytes`, `graceTicks`, `cooldownSecs`, `desktopPriority`, `brokerPriority`) |
+| Media-engine tenants are never a trigger or a victim (B3) | A workload that requests no compute is not a tenant; selected by the resource it requests instead of a label | clnx `src/pressure.rs` (`compute_tenants`) |
+| Registration guard: a guarded resource at 0 or absent for 5 ticks, only while the plugin pod is Running; a failed node read is never zero; about 5 min cooldown after a bounce | The same: 5 observations, plugin Running, a failed read counts nothing, `guard_cooldown_secs` 300 | clnx `guard_zero`, `zero_resources`; cdct `decide_guard` |
+| Broker poll fails open: an unreachable broker never fabricates starvation | `broker_stuck` is `None`, never a count | clnx `observe`, `stuck_models` |
+| Refuses to guess its node | The node is configured, never guessed | cwld follow configuration (`ladder.node`) |
+| The sole active arbiter (CONTRACT.md) | One arbiter for the card: the same conductor also decides the card's hand-over to virtual machines | cdct |
+| (no restore: a scale-from-zero front refills on demand) | Restore: a shed tenant comes back once the VRAM its shed freed is free again, measured | cdct `src/ladder.rs` (`measure_freed`, `decide_restore`); restore proven on a real Deployment |
+| Observability: log lines only; no metrics and no alerts | Conductor events `gpu.tenant_shed` and `gpu.device_plugin_restart` on `cdct watch`; no metrics either | cdct `src/daemon.rs` |
+
+## Gaps
+
+| # | Gap | Watcher | Ladder today | Owner |
+|---|---|---|---|---|
+| 1 | Desktop GTT spill | Polled every 6 s, so a heavy game sheds within about 12 s | No event source of its own: judged only when a Kubernetes or broker event happens, so an otherwise idle cluster sheds nothing | open question (needs an event source, or an exception to the conductor's no-timer rule) |
+| 2 | Registration-guard latency | 5 ticks, about 30 s | 5 observations; with idle tenants the Node object changes about every 5 minutes (the kubelet's status report), so up to about 25 minutes; never proven live | code (cdct/clnx/cwld) |
+| 3 | Broker starvation | Polls `/running` every tick | Reads `/running` at each event, woken by the broker's `modelStatus` events; the follow service had no `curl` on its path until nixvm `4a9b992`; never proven with a really stuck model | lands with the next cwld deployment |
+| 4 | Tenant scope | Any managed pod, any PriorityClass by its numeric value; a pod without a Deployment is deleted | Only Deployments and StatefulSets whose class is one of `gpu-desktop`, `gpu-interactive`, `gpu-besteffort`; extra classes from `priority-ladder`'s `classes`, and changed class values, are not seen | code |
+| 5 | Node scope | A per-node DaemonSet, pods filtered by `spec.nodeName` | Workloads are listed cluster-wide; on a multi-node GPU cluster a tenant on another node could be shed | code |
+| 6 | Re-grace after a shed | All grace counters reset after a kill | Counters persist, so the first observation after the cooldown can shed again | code |
+| 7 | Knobs | `guardGraceTicks` and the guard's resources and labels are options; `nixgpu.sysfs.*` names the counters | The guard's grace and cooldown are not options; clnx reads `mem_info_*` by fixed names. `nixgpu.sysfs.*` is declared inside this module and read by nixllm, so it must move to another module, not vanish | code |
+| 8 | No card sysfs | Acts on pod starvation alone (the card counts as full) | Holds (`card_not_full`) | by design (safer); documented here |
+| 9 | Shape | One self-contained nixidy module for any Kubernetes GPU node | Needs NixOS on the GPU host, this repository's `conductor` module and nixvm's `cwld` follow service | open question (what nixgpu offers) |
+| 10 | Proof | Contract bench and stress runs (see the module README) | Shed and restore proven on a throwaway Deployment with a synthetic observation; detection from real events not yet observed; `bench/` never run against the ladder | after 2-7: one live proof from a real event each |
+
+`bench/` itself is compatible with the ladder: its tenants are Deployments
+with the `gpu-*` classes, and the labels it sets are no longer needed (the
+ladder selects by the requested resource). Its GTT-spill scenarios would fail
+until gap 1 is closed, and its timing budgets assume the watcher's 6 s tick.
+`studies/` only explains the watcher; nothing in it is executed.
+
+## Closing this record
+
+When every gap row is closed or decided, the module, its example and its
+flake entry leave in one change; README, CONTRACT and the site are rewritten
+around the ladder; and the bench scenarios are re-pointed at it.
