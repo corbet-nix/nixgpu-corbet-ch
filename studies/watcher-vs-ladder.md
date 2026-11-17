@@ -32,7 +32,7 @@ host's decision; it does not decide what this repository offers.
 
 | # | Gap | Watcher | Ladder today | Owner |
 |---|---|---|---|---|
-| 1 | Desktop GTT spill | Polled every 6 s, so a heavy game sheds within about 12 s | No event source of its own: judged only when a Kubernetes or broker event happens, so an otherwise idle cluster sheds nothing | open question (needs an event source, or an exception to the conductor's no-timer rule) |
+| 1 | Desktop GTT spill | Polled every 6 s, so a heavy game sheds within about 12 s | Closed in code on 2026-11-17: clnx's card sampler reads the two counters every 6 s and wakes the observer only while the full card spills, when a spill ends and when VRAM crosses the full fraction (clnx `2390f1c`, cwld `81cf591`, nixvm `cbd72d6`); live proof pending | cwld deployment, then the live proof |
 | 2 | Registration-guard latency | 5 ticks, about 30 s | 5 observations; with idle tenants the Node object changes about every 5 minutes (the kubelet's status report), so up to about 25 minutes; never proven live | code (cdct/clnx/cwld) |
 | 3 | Broker starvation | Polls `/running` every tick | Reads `/running` at each event, woken by the broker's `modelStatus` events; the follow service had no `curl` on its path until nixvm `4a9b992`; never proven with a really stuck model | lands with the next cwld deployment |
 | 4 | Tenant scope | Any managed pod, any PriorityClass by its numeric value; a pod without a Deployment is deleted | Only Deployments and StatefulSets whose class is one of `gpu-desktop`, `gpu-interactive`, `gpu-besteffort`; extra classes from `priority-ladder`'s `classes`, and changed class values, are not seen | code |
@@ -45,8 +45,27 @@ host's decision; it does not decide what this repository offers.
 
 `bench/` itself is compatible with the ladder: its tenants are Deployments
 with the `gpu-*` classes, and the labels it sets are no longer needed (the
-ladder selects by the requested resource). Its GTT-spill scenarios would fail
-until gap 1 is closed, and its timing budgets assume the watcher's 6 s tick.
+ladder selects by the requested resource). It has no automated GTT-spill
+scenario: S8 (CONTRACT.md B9) is operator-scheduled and needs a person playing
+a real game, so it cannot be the synthetic proof of gap 1. Its timing budgets
+assume the watcher's 6 s tick.
+
+## Known limit of the GTT signal
+
+`mem_info_gtt_used` counts the amdgpu GTT manager's buffer objects, which is
+what a graphics client's spill creates, and nothing else. Measured on the
+production RX 6800 on 2026-11-17 from a throwaway pod (VRAM untouched at
+185 MiB of 16368 MiB):
+
+| Load | `mem_info_gtt_used` |
+|---|---|
+| 4 x 128 MiB of pinned host memory (`torch.Tensor.pin_memory`, ROCm's KFD userptr) | 27 -> 31 MiB |
+| 4 x 128 MiB GEM objects in the GTT domain (`DRM_IOCTL_AMDGPU_GEM_CREATE` on the render node), one every 3 s | 27 -> 155 -> 283 -> 411 -> 539 MiB, back to 27 MiB on exit |
+
+So the signal, in the watcher and in the ladder alike, sees a desktop's or a
+game's spill and is blind to compute tenants' pinned host memory. That is the
+intended scope (signal 2 is the desktop's), but a compute tenant that streams
+through pinned memory never looks like spill pressure.
 `studies/` only explains the watcher; nothing in it is executed.
 
 ## Closing this record
