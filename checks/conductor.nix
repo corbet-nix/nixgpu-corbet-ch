@@ -57,6 +57,7 @@ let
       tenants."serving/model-server".ladder = "gpu-interactive";
       policy.memory.swap.maxGapMiB = 4096;
       policy.ladder.graceTicks = 3;
+      policy.ladder.guardGraceTicks = 4;
     };
   };
 
@@ -86,6 +87,8 @@ let
       && cfgJson.policy.memory.swap.max_gap_mib == 4096
       && cfgJson.policy.memory.swap.enabled == true;
     "policy: ladder" = cfgJson.policy.gpu.grace_ticks == 3 && cfgJson.policy.gpu.cooldown_secs == 18;
+    "policy: the guard's grace and cooldown" =
+      cfgJson.policy.gpu.guard_grace_ticks == 4 && cfgJson.policy.gpu.guard_cooldown_secs == 300;
     "policy has no CPU knob (admission gates RAM and PSI only)" =
       !(lib.any (n: lib.hasInfix "cpu" n) (lib.attrNames cfgJson.policy.memory ++ lib.attrNames cfgJson.policy.gpu));
     "instance channel defaults under channelDir" =

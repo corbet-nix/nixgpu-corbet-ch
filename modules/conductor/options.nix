@@ -247,6 +247,19 @@ in
           default = 1000;
           description = "The synthetic priority of the broker model-load starvation signal.";
         };
+        guardGraceTicks = mkOption {
+          type = types.ints.positive;
+          default = 5;
+          description = ''
+            Observations in a row in which a guarded device-plugin resource reads zero while the
+            plugin runs before the plugin is restarted (a lost registration).
+          '';
+        };
+        guardCooldownSecs = mkOption {
+          type = types.ints.unsigned;
+          default = 300;
+          description = "How long after a device-plugin restart the guard waits before it judges again.";
+        };
       };
     };
 

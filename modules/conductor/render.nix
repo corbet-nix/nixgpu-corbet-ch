@@ -37,6 +37,8 @@ rec {
           cooldown_secs = cfg.policy.ladder.cooldownSecs;
           desktop_priority = cfg.policy.ladder.desktopPriority;
           broker_priority = cfg.policy.ladder.brokerPriority;
+          guard_grace_ticks = cfg.policy.ladder.guardGraceTicks;
+          guard_cooldown_secs = cfg.policy.ladder.guardCooldownSecs;
         };
       };
       instances = lib.mapAttrsToList (
