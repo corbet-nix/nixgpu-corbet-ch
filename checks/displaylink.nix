@@ -291,13 +291,20 @@ let
       lib.hasInfix "ConditionPathIsDirectory=/sys/module/evdi" dropIn
       && lib.hasInfix "ExecStartPre=" dropIn;
 
-    "a locally owned evdi leaves the vendor modprobe intact" =
-      (evalSm [
-        {
-          nixgpu.displaylink.enable = true;
-          nixarch.packages.enable = true;
-        }
-      ]).config.environment.etc == { };
+    "a locally owned evdi is only modprobed when it is not loaded yet" =
+      let
+        etc =
+          (evalSm [
+            {
+              nixgpu.displaylink.enable = true;
+              nixarch.packages.enable = true;
+            }
+          ]).config.environment.etc;
+        dropIn = etc."systemd/system/displaylink.service.d/10-nixgpu-loaded-evdi.conf".text;
+      in
+      builtins.attrNames etc == [ "systemd/system/displaylink.service.d/10-nixgpu-loaded-evdi.conf" ]
+      && lib.hasInfix "ExecStartPre=\nExecStartPre=/bin/sh -c 'test -d /sys/module/evdi || exec /sbin/modprobe evdi'" dropIn
+      && !(lib.hasInfix "ConditionPathIsDirectory" dropIn);
 
     "a custom archUnit names the matching drop-in" =
       (evalSm [

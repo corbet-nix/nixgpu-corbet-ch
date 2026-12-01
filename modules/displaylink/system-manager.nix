@@ -100,15 +100,31 @@ in
     # /lib/modules tree). Reset only that pre-start, and retain the real dependency as a condition
     # on the host-owned module being visible through the shared /sys. A missing module is therefore
     # a clean skipped start, not the vendor unit's five-second restart loop.
-    environment.etc = lib.mkIf cfg.assumeEvdiInstalled {
-      "systemd/system/${cfg.archUnit}.d/10-nixgpu-external-evdi.conf".text = ''
-        [Unit]
-        ConditionPathIsDirectory=/sys/module/evdi
+    environment.etc =
+      if cfg.assumeEvdiInstalled then
+        {
+          "systemd/system/${cfg.archUnit}.d/10-nixgpu-external-evdi.conf".text = ''
+            [Unit]
+            ConditionPathIsDirectory=/sys/module/evdi
 
-        [Service]
-        ExecStartPre=
-      '';
-    };
+            [Service]
+            ExecStartPre=
+          '';
+        }
+      else
+        {
+          # A machine that owns its evdi keeps the vendor's modprobe, but only for a module that is
+          # not loaded yet. The package's udev rule stops the manager when the dock leaves and
+          # starts it when the dock returns, and the unconditional modprobe then fails whenever the
+          # running kernel's module tree is gone from disk (a kernel package upgrade before the
+          # reboot), although evdi has been loaded since boot: the manager loops on a failed
+          # pre-start and the dock's screens stay dark until the reboot.
+          "systemd/system/${cfg.archUnit}.d/10-nixgpu-loaded-evdi.conf".text = ''
+            [Service]
+            ExecStartPre=
+            ExecStartPre=/bin/sh -c 'test -d /sys/module/evdi || exec /sbin/modprobe evdi'
+          '';
+        };
 
     systemd.services.nixgpu-displaylink-ensure-running = {
       description = "Ensure the pacman-shipped ${cfg.archUnit} is running (Arch never enables a shipped unit)";
