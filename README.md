@@ -1,279 +1,443 @@
 # nixgpu
 
-**Share one GPU between Kubernetes, containers, and your desktop — by priority,
-reactively, with no budgets, no quotas, and no reservations.**
+`nixgpu` is a Nix flake that owns two concerns for a machine with a GPU: the
+host-side facts that make the card usable, and the Kubernetes-side arbitration
+that decides which workload gets it when several want it at once. The
+arbitration modules are written for cards driven by an in-kernel DRM driver;
+their sysfs defaults are amdgpu attribute names, and `nixgpu.sysfs` lets a
+consumer name another driver's attributes. `nixgpu.toolchain` covers AMD,
+Intel and NVIDIA userspace packages.
 
-Homelab GPU sharing for cards with an **in-kernel DRM driver** (AMD today;
-Intel is structurally compatible; NVIDIA is excluded until an in-tree driver
-stack matures). One physical card, many consumers: k8s pods, an LLM server, an
-image generator, a video transcoder, and the interactive desktop — all
-co-residing when they fit, yielding by priority when they don't.
-
-## The pitch
-
-Everyone sharing a single consumer GPU hits the same wall: compute VRAM is
-**pinned** — the kernel cannot evict or swap it. Static partitioning wastes the
-card; per-app VRAM budgets are a fool's errand; and nothing turnkey exists for
-consumer AMD/Intel silicon (MIG-class isolation is datacenter-only).
-
-`nixgpu` ships the sharing substrate that emerged from running exactly this in
-production, distilled to its mechanisms:
-
-- **Co-reside whatever fits.** Nothing is declared, capped, or reserved.
-- **When it doesn't fit, priority decides who leaves.** The lowest-priority
-  compute tenant is scaled to zero — the only way to free pinned VRAM.
-- **The desktop is just the top-priority tenant.** Its graphics VRAM spills to
-  GTT under pressure; the watcher reads that global signal from sysfs and sheds
-  k8s tenants lowest-first. No host-side agent, no reservation.
-- **Video is separate silicon.** The VCN/media engine gets its own scheduling
-  lane and is never evicted for compute VRAM pressure.
-- **The user is always told what is happening.** Cold start, contention, or
-  desktop-in-use — one honest waiting page, never a silent hang.
-
-Why in-kernel drivers only: the whole mechanism stands on what the kernel
-exposes natively — sysfs VRAM/GTT counters, DRM cgroup accounting, device
-files a plain device plugin can hand out. Out-of-tree proprietary stacks
-don't provide that surface.
+The repository exports NixOS, system-manager and Home Manager modules for the
+host, nixidy modules that render Kubernetes manifests for Argo CD, packages
+built from a locked `cdct` source tree, a small `lib` output, and flake checks
+for both planes. It carries no cluster-specific values: deployment identities
+are supplied by the consumer.
 
 ## Levels
 
-`nixgpu` answers two different questions about one physical card, and the
-repo's own export shape already splits them along the boundary the
-`nixhost` namespace design draws between a host and what stands on it (one
-addressable graph, hostname-rooted: `<host>.resources.*` is the machine
-itself, `<host>.environments.<name>.*` is a projection standing on it):
+The export shape separates two questions about one physical card:
 
-- **Level 1 — the host.** Does this machine have a working GPU at all: the
-  right vendor compute runtime installed, device nodes that don't move under
-  it. True of a single-user desktop with no cluster in sight — it has
-  nothing to do with sharing. Ships as `nixosModules` /
-  `systemManagerModules` (`stableDevicePaths`, `toolchain`).
-- **Level 2 / edge — who gets it.** Given a card that works, arbitrate
-  between everything that wants it. Bare-metal/podman apps and Kubernetes
-  pods are two independent consumer sets standing on the *same* Level-1
-  resource — `<host>.gpu.apps` and `<host>.k3s.gpu.apps` in `nixhost`'s
-  address space — and something has to decide who yields when both want the
-  card at once. That something is the four modules below: an edge property
-  connecting the two consumer branches, never a fact about either branch
-  alone. Ships as `nixidyModules`, rendered into the k3s environment.
+- **Level 1 — the host.** Does the machine have a working GPU, a compute
+  runtime, and device nodes that do not move under it. Exported as
+  `nixosModules` and `systemManagerModules` (`stableDevicePaths`, `toolchain`,
+  `evdi`, `displaylink`, `conductor`), plus an options-only
+  `homeManagerModules.stableDevicePaths` projection.
+- **Level 2 / edge — who gets it.** Given a working card, arbitrate between
+  Kubernetes tenants. Exported as `nixidyModules` (`device-tokens`,
+  `priority-ladder`, `pressure-watcher`, `ondemand-front`), rendered into a
+  k3s environment's manifests.
 
-Neither level substitutes for the other: a host with a flawless toolchain
-still needs an arbiter the instant two tenants contend for the same VRAM, and
-an arbiter has nothing to arbitrate on a host where the card doesn't work in
-the first place.
+The two export sets are independent: a consumer may import either without the
+other.
 
-### Why one repo, not two
+## Flake outputs
 
-The honest split is Level 1 vs. Level 2/edge — not "this repo" vs. "a
-sibling arbiter repo". Two things decided it stays one:
+| Output | Attribute names | What it is |
+|---|---|---|
+| `nixidyModules` | `device-tokens`, `priority-ladder`, `pressure-watcher`, `ondemand-front` | Kubernetes modules rendered by nixidy into Argo CD manifests. |
+| `nixosModules` | `stableDevicePaths`, `conductor`, `toolchain`, `evdi`, `displaylink`, `default` (= `stableDevicePaths`) | NixOS modules. |
+| `systemManagerModules` | `toolchain`, `stableDevicePaths`, `evdi`, `displaylink`, `default` (= `toolchain`) | system-manager modules for a non-NixOS (Arch/CachyOS) host. |
+| `homeManagerModules` | `stableDevicePaths`, `default` (= `stableDevicePaths`) | Options-only device-inventory projection; it renders no udev rules. |
+| `lib` | `evdiHotUnplug` | Function `{ pkgs }: { patches; apply; }` carrying the evdi v1.15.0 USB-removal correction. |
+| `packages.<system>` | `cdct`, and `cdct-tray` when the locked source declares the `tray` feature | Rust conductor daemon/CLI and optional tray client, built from `cdct-src`. |
+| `checks.<system>` | see [Checks and tests](#checks-and-tests) | Evaluation and source-level checks. |
+| `formatter.<system>` | — | `nixfmt-rfc-style`. |
 
-1. **The export types already are the two levels.** `nixosModules` /
-   `systemManagerModules` render into a machine's own configuration;
-   `nixidyModules` render into a k3s environment's manifests. Nix's module
-   system already refuses to let one leak into the other — a second repo
-   would enforce, at real coordination cost, a boundary the flake outputs
-   already enforce for free.
-2. **Splitting a tested, dogfooded arbiter costs more than it clarifies.**
-   The four Level-2 modules are one contract-tested unit ([CONTRACT.md](CONTRACT.md),
-   [studies/](studies/), [bench/](bench/)) that runs together in production
-   today, and they already coordinate only through Kubernetes objects
-   (labels, `PriorityClass` values) — never through Nix. Filing them behind
-   a second flake input would not remove any coupling between
-   `device-tokens`, `priority-ladder`, `pressure-watcher`, and
-   `ondemand-front`; it would only add a version-pinning seam every consumer
-   has to keep in lockstep, for no mechanical benefit.
+The `packages`, `checks` and `formatter` outputs are defined for
+`x86_64-linux` only.
 
-A site that wants one level without the other already gets that for free —
-`nixosModules`/`systemManagerModules` and `nixidyModules` are independent
-export sets; nothing here requires importing both.
+## Options
 
-## Modules
+Options are read from the `.nix` sources. Types below are shortened from the
+declarations (`str` for `types.str`, and so on); `—` in the default column
+means the option has no default and must be set when used.
 
-The first four (**Level 2 / edge**) modules have landed (see
-[CONTRACT.md](CONTRACT.md) for the behavior spec they implement); the kernel
-module is still to come:
+### `nixgpu.deviceTokens` (nixidy)
 
-- **`device-tokens`** — split one card into parallel scheduling lanes
-  (`compute` + `vcn` media engine) via a generic device plugin; co-scheduling
-  with a small concurrency ceiling per lane. The ceiling is a blast-radius
-  tuning knob, not a VRAM budget — it has been run live at 2, 3, and 16 on the
-  same 16 GiB card, including a deliberate 18 GiB-of-demand stress test at
-  count=16 that degraded by OOM-retry-loop rather than a card reset.
-- **`priority-ladder`** — the PriorityClass set (`desktop` > `interactive` >
-  `besteffort`) that defines who yields first. Priority is set by intent, not
-  hardwired to an app.
-- **`pressure-watcher`** — the one hand-rolled piece: a small host-native
-  DaemonSet that watches VRAM pressure + starvation and reclaims by scaling
-  the lowest-priority tenant to zero. Includes desktop GTT-spill detection and
-  a device-plugin registration-zombie guard (both battle-tested).
-- **`ondemand-front`** — scale-to-zero front (Sablier + Caddy) serving one
-  honest status page while a pod is not-Ready: cold start, GPU contention, and
-  desktop-in-use are the same wait-state, announced the same way.
-- **`kernel`** *(optional, not yet extracted)* — DRM cgroup (dmem) accounting
-  and TTM eviction-order patches for kernels that lack them. The watcher core
-  runs on stock kernels reading sysfs.
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixgpu.deviceTokens.enable` | bool | `false` | Deploy the device-tokens DaemonSet wrapping `squat/generic-device-plugin`. |
+| `nixgpu.deviceTokens.namespace` | str | `"kube-system"` | Namespace the DaemonSet runs in. |
+| `nixgpu.deviceTokens.project` | str | `"platform"` | nixidy `applications.<name>.project` value. |
+| `nixgpu.deviceTokens.image` | str | `"squat/generic-device-plugin:0.2.0"` | Device-plugin container image. |
+| `nixgpu.deviceTokens.imagePullPolicy` | enum `Always`/`IfNotPresent`/`Never` | `"IfNotPresent"` | Image pull policy. |
+| `nixgpu.deviceTokens.nodeSelector` | attrsOf str | — | Node selector restricting the DaemonSet to GPU nodes. |
+| `nixgpu.deviceTokens.devices` | non-empty list of submodule | two AMD lanes: `rocm-compute` and `vcn`, `count = 2` each | Lanes advertised as extended resources. |
+| `nixgpu.deviceTokens.devices.*.name` | str | — | Lane name, advertised as `<domain>/<name>`. |
+| `nixgpu.deviceTokens.devices.*.count` | positive int | — | Concurrent slot ceiling for the lane. |
+| `nixgpu.deviceTokens.devices.*.paths` | non-empty list of str | — | Host device paths bind-mounted for one slot. |
+| `nixgpu.deviceTokens.priorityClassName` | str | `"system-node-critical"` | PriorityClass for the plugin pod. |
+| `nixgpu.deviceTokens.tolerations` | list of attrs | `[{ operator = "Exists"; }]` | Pod tolerations. |
 
-### Host-side (Level 1)
+### `nixgpu.priorityLadder` (nixidy)
 
-Everything above is Level 2 / edge — about **sharing** a card that already works.
-These are about the machine underneath it — and they are offered on both the
-NixOS and the Arch/CachyOS plane, because a GPU host is not necessarily a
-NixOS host.
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixgpu.priorityLadder.enable` | bool | `false` | Render the GPU `PriorityClass` ladder. |
+| `nixgpu.priorityLadder.project` | str | `"platform"` | nixidy AppProject for the application. |
+| `nixgpu.priorityLadder.classes` | attrsOf submodule | `{}` (the config section adds three `mkDefault` rungs) | PriorityClass set, keyed by class name. |
+| `nixgpu.priorityLadder.classes.*.value` | int | — | Numeric PriorityClass value. |
+| `nixgpu.priorityLadder.classes.*.preemptionPolicy` | enum `PreemptLowerPriority`/`Never` | `"PreemptLowerPriority"` | Whether a pending pod may preempt lower priorities. |
+| `nixgpu.priorityLadder.classes.*.description` | str | — | Rationale written onto the PriorityClass object. |
 
-- **`stableDevicePaths`** *(NixOS + system-manager, options-only in Home
-  Manager)* — the host's **complete DRM
-  device inventory**, and stable `/dev/dri` symlinks generated from it, so
-  `device-tokens`' paths resolve regardless of DRM enumeration order.
+The three rungs injected by default are `gpu-desktop` (value `1000000`),
+`gpu-interactive` (`1000`), and `gpu-besteffort` (`100`, preemption `Never`).
 
-  The Home Manager projection exposes the identical typed inventory and
-  derived paths for user-session translators such as compositor config
-  generators. It never writes udev rules; only the host plane does that.
+### `nixgpu.pressureWatcher` (nixidy)
 
-  ```nix
-  nixgpu.stableDevicePaths.devices = {
-    gpu0 = { vendor = "amd"; pciId = "0x1002"; vramMiB = 16384; };
-    bmc0 = { vendor = "aspeed"; pciId = "0x1a03"; vramMiB = 16; hasRenderNode = false; };
-    dock = { bus = "platform"; driver = "evdi"; };   # no PCI parent at all
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixgpu.pressureWatcher.enable` | bool | `false` | Deploy the pressure-watcher DaemonSet. |
+| `nixgpu.pressureWatcher.namespace` | str | `"gpu-platform"` | Namespace of the watcher resources. |
+| `nixgpu.pressureWatcher.createNamespace` | bool | `true` | Whether this module creates its namespace. |
+| `nixgpu.pressureWatcher.project` | str | `"platform"` | Argo CD AppProject. |
+| `nixgpu.pressureWatcher.image` | str | `"bitnami/kubectl:latest"` | Watcher container image (needs bash and kubectl). |
+| `nixgpu.pressureWatcher.nodeSelector` | attrsOf str | — | Node selector for the DaemonSet. |
+| `nixgpu.pressureWatcher.managedLabelKey` | str | `"nixgpu.corbet.ch/managed"` | Label key marking a managed GPU tenant (value `"true"`). |
+| `nixgpu.pressureWatcher.engineLabelKey` | str | `"nixgpu.corbet.ch/engine"` | Label key naming the GPU engine a tenant uses. |
+| `nixgpu.pressureWatcher.engineExemptValue` | str | `"vcn"` | Engine value exempt from compute-pressure decisions. |
+| `nixgpu.pressureWatcher.hiWater` | str matching a decimal | `"0.85"` | VRAM-full fraction gate. |
+| `nixgpu.pressureWatcher.graceTicks` | int | `2` | Ticks a tenant must stay starved before a kill. |
+| `nixgpu.pressureWatcher.killCooldownTicks` | int | `3` | Ticks to wait after a kill for VRAM to be released. |
+| `nixgpu.pressureWatcher.gttDelta` | int | `67108864` | GTT growth per tick (bytes) below which spill is ignored. |
+| `nixgpu.pressureWatcher.tickSeconds` | int | `6` | Seconds between watcher ticks. |
+| `nixgpu.pressureWatcher.desktopPriority` | int | `2000000` | Synthetic priority of the desktop tenant. |
+| `nixgpu.pressureWatcher.brokerStatusUrl` | str | `""` | Optional JSON status endpoint of a shared LLM broker; empty disables the check. |
+| `nixgpu.pressureWatcher.brokerPriority` | int | `1000` | Synthetic priority of the broker model-load-starvation signal. |
+| `nixgpu.pressureWatcher.guardResources` | list of str | `["devic.es/rocm-compute" "devic.es/vcn"]` | Extended resources the registration guard watches. |
+| `nixgpu.pressureWatcher.guardLabel` | str | `"app=gpu-shares-device-plugin"` | Label selector locating the plugin pod to bounce. |
+| `nixgpu.pressureWatcher.guardNamespace` | str | `"kube-system"` | Namespace of the plugin pod. |
+| `nixgpu.pressureWatcher.guardGraceTicks` | int | `5` | Zero-reading ticks before the plugin is bounced. |
+
+### `nixgpu.sysfs` (nixidy)
+
+Declared next to `pressureWatcher` because it is the single owner of the
+driver sysfs attribute names used by the watcher and by other consumers.
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixgpu.sysfs.vramTotalAttr` | str | `"mem_info_vram_total"` | sysfs attribute for total VRAM. |
+| `nixgpu.sysfs.vramUsedAttr` | str | `"mem_info_vram_used"` | sysfs attribute for used VRAM. |
+| `nixgpu.sysfs.gttUsedAttr` | str | `"mem_info_gtt_used"` | sysfs attribute for GTT usage. |
+
+### `nixgpu.ondemandFront` (nixidy)
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixgpu.ondemandFront.enable` | bool | `false` | Deploy the Sablier server and the Caddy waiting front. |
+| `nixgpu.ondemandFront.namespace` | str | `"autoscale"` | Namespace for both applications. |
+| `nixgpu.ondemandFront.createNamespace` | bool | `true` | Whether this module creates the namespace. |
+| `nixgpu.ondemandFront.project` | str | `"platform"` | nixidy AppProject. |
+| `nixgpu.ondemandFront.sablierImage` | str | `"sablierapp/sablier:1.15.0"` | Sablier server image. |
+| `nixgpu.ondemandFront.caddyImage` | str | — | Caddy image with the Sablier plugin compiled in. |
+| `nixgpu.ondemandFront.caddyImagePullPolicy` | enum `Always`/`IfNotPresent`/`Never` | `"IfNotPresent"` | Image pull policy for the Caddy front. |
+| `nixgpu.ondemandFront.apps` | attrsOf submodule | `{}` | Apps fronted by the waiting page, keyed by name. |
+| `nixgpu.ondemandFront.apps.*.host` | str | — | Hostname matched against the request's `Host` header. |
+| `nixgpu.ondemandFront.apps.*.displayName` | str | the attribute name | Name shown on the waiting page. |
+| `nixgpu.ondemandFront.apps.*.group` | str | — | Sablier group name, matching the app Deployment's `sablier.group` label. |
+| `nixgpu.ondemandFront.apps.*.upstream` | str | — | Cluster-internal address to proxy to once the pod is Ready. |
+| `nixgpu.ondemandFront.apps.*.port` | port | — | Port on `upstream`. |
+| `nixgpu.ondemandFront.caddyClusterIP` | null or str | `null` | Optional pinned ClusterIP for the Caddy Service. |
+| `nixgpu.ondemandFront.sessionDuration` | str | `"30m"` | Idle time before Sablier scales an app to zero. |
+| `nixgpu.ondemandFront.refreshFrequency` | str | `"3s"` | Waiting-page refresh interval. |
+| `nixgpu.ondemandFront.theme` | str | built-in dark HTML page | Sablier custom theme template. |
+
+### `nixgpu.stableDevicePaths` (NixOS, system-manager, Home Manager)
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixgpu.stableDevicePaths.enable` | bool | `false` | Generate stable `/dev/dri` symlinks. |
+| `nixgpu.stableDevicePaths.devices` | attrsOf submodule | `{}` | Complete DRM device inventory, keyed by a short stable name. |
+| `nixgpu.stableDevicePaths.devices.*.bus` | enum `pci`/`platform` | `"pci"` | How the kernel attaches the device; selects the udev match. |
+| `nixgpu.stableDevicePaths.devices.*.vendor` | null or str | `null` | Operator's vendor word; required for `pci`, refused for `platform`. |
+| `nixgpu.stableDevicePaths.devices.*.pciId` | null or str (`0x` + four hex digits) | `null` | PCI vendor ID matched by the rule; required for `pci`. |
+| `nixgpu.stableDevicePaths.devices.*.driver` | null or str | `null` | DRM driver name; required for `platform`. |
+| `nixgpu.stableDevicePaths.devices.*.hasRenderNode` | bool | `bus == "pci"` | Whether the driver exposes a `renderD*` node. |
+| `nixgpu.stableDevicePaths.devices.*.vramMiB` | null or positive int | `null` | VRAM size in MiB, recorded as a fact. |
+| `nixgpu.stableDevicePaths.devices.*.sharedSystemMemory` | bool | `false` | PCI device with no dedicated VRAM, allowing `vramMiB = null`. |
+| `nixgpu.stableDevicePaths.devices.*.role` | null or str | `null` | Free-text purpose of the device. |
+| `nixgpu.stableDevicePaths.devices.*.boundLocally` | bool | `true` | Whether this evaluation's `/dev` contains the device node. |
+| `nixgpu.stableDevicePaths.devices.*.secondaryFunctions` | attrsOf submodule | `{}` | Other PCI functions of the same card. |
+| `nixgpu.stableDevicePaths.devices.*.secondaryFunctions.*.address` | str (PCI address) | — | PCI address of the function. |
+| `nixgpu.stableDevicePaths.devices.*.secondaryFunctions.*.subsystem` | enum `sound` | — | Kernel subsystem owning the function's device nodes. |
+| `nixgpu.stableDevicePaths.devices.*.secondaryFunctions.*.role` | null or str | `null` | Free-text purpose of the function. |
+| `nixgpu.stableDevicePaths.devices.*.secondaryFunctions.*.devicePath` | str (read-only) | derived | Stable `/dev/snd/by-path/pci-<address>` path. |
+| `nixgpu.stableDevicePaths.devices.*.address` | null or str | `null` | PCI `domain:bus:device.function` or platform device name. |
+| `nixgpu.stableDevicePaths.devices.*.cardPath` | str (read-only) | derived; throws if `address` is unset | `/dev/dri/by-path/*-card` symlink. |
+| `nixgpu.stableDevicePaths.devices.*.renderPath` | null or str (read-only) | derived; `null` if `hasRenderNode` is false | `/dev/dri/by-path/*-render` symlink. |
+| `nixgpu.stableDevicePaths.devices.*.cardNamePath` | str (read-only) | derived; throws if `address` is unset | `/dev/dri/by-name/<key>-card` symlink. |
+| `nixgpu.stableDevicePaths.devices.*.renderNamePath` | null or str (read-only) | derived; `null` if `hasRenderNode` is false | `/dev/dri/by-name/<key>-render` symlink. |
+| `nixgpu.stableDevicePaths.vendors` | attrsOf str (internal, read-only) | derived from `devices` | Vendor-name to PCI-ID map used for `by-vendor` rules. |
+| `nixgpu.stableDevicePaths.rules` | lines (internal, read-only) | generated | udev rules consumed by the host plane. |
+
+The Home Manager output exports only the options module: it derives paths and
+assertions but writes no udev rules.
+
+### `nixgpu.evdi` (NixOS, system-manager)
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixgpu.evdi.enable` | bool | `false` | Load the evdi virtual-DRM module and create devices. |
+| `nixgpu.evdi.deviceCount` | int 1–16 | `1` | Number of evdi devices pre-created at module load. |
+| `nixgpu.evdi.package` | null or package | `null` (uses `config.boot.kernelPackages.evdi`) | evdi package built against this kernel; NixOS plane only. |
+| `nixgpu.evdi.archPackage` | null or str | `"evdi-dkms"` | pacman/AUR package appended to `nixarch.packages.aur`; Arch plane only. |
+
+### `nixgpu.displaylink` (NixOS, system-manager)
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixgpu.displaylink.enable` | bool | `false` | Run DisplayLinkManager. |
+| `nixgpu.displaylink.package` | null or package | `null` (uses `pkgs.displaylink` with evdi overridden) | DisplayLink package; NixOS plane only. |
+| `nixgpu.displaylink.binary` | null or str | `null` (derived from `package`) | Absolute path to the manager binary. |
+| `nixgpu.displaylink.archPackage` | str | `"displaylink"` | AUR package appended to `nixarch.packages.aur`; Arch plane only. |
+| `nixgpu.displaylink.archUnit` | str | `"displaylink.service"` | Systemd unit shipped by `archPackage`. |
+| `nixgpu.displaylink.assumeEvdiInstalled` | bool | `false` | Satisfy evdi via `nixarch.packages.assumeInstalled` instead of a real package. |
+| `nixgpu.displaylink.evdiVirtualVersion` | str (version) | `"1.15.0"` | Version claimed for the virtual evdi package. |
+
+### `nixgpu.toolchain` (NixOS, system-manager)
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixgpu.toolchain.enable` | bool | `false` | Install the vendor runtime and selected capabilities. |
+| `nixgpu.toolchain.vendor` | null or enum `nvidia`/`amd`/`intel` | `null` | Silicon vendor; gates vendor-specific packages. |
+| `nixgpu.toolchain.capabilities.display.enable` | bool | `false` | Vulkan ICD for the vendor's card. |
+| `nixgpu.toolchain.capabilities.videoAccel.enable` | bool | `false` | Hardware VA-API encode/decode driver. |
+| `nixgpu.toolchain.capabilities.compute.enable` | bool | `false` | Vendor compute SDK (ROCm, oneAPI, CUDA). |
+| `nixgpu.toolchain.capabilities.aiInference.enable` | bool | `false` | NPU / dedicated-inference runtime such as OpenVINO. |
+| `nixgpu.toolchain.capabilities.gaming32.enable` | bool | `false` | 32-bit multilib graphics driver stack. |
+| `nixgpu.toolchain.capabilities.containerExposure.enable` | bool | `false` | Extra packages a container runtime needs for the GPU. |
+| `nixgpu.toolchain.capabilities.probes.enable` | bool | `false` | Vendor-neutral OpenGL, VA-API and Wayland probes. |
+| `nixgpu.toolchain.capabilities.diagnostics.enable` | bool | `false` | Vendor telemetry tools. |
+| `nixgpu.toolchain.extraPackages` | list of str | `[]` | Additional package names appended verbatim in the active plane's naming. |
+| `nixgpu.toolchain.want` | list of attrs (internal, read-only) | resolved selection | Catalogue entries the backends consume. |
+| `nixgpu.toolchain.packageNames` | list of str (read-only) | resolved | Selection as nixpkgs attribute paths. |
+| `nixgpu.toolchain.archPackages` | list of str (read-only) | resolved | Selection as official-repo pacman names. |
+| `nixgpu.toolchain.aurPackages` | list of str (read-only) | resolved | Selection as AUR package names. |
+| `nixgpu.toolchain.unavailableOnArch` | list of str (read-only) | resolved | Selected entries with no Arch package. |
+| `nixgpu.toolchain.unavailableOnNixos` | list of str (read-only) | resolved | Selected entries with no nixpkgs attribute. |
+
+### `nixgpu.conductor` (NixOS)
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixgpu.conductor.enable` | bool | `false` | Deploy `cdct serve`, its policy and the GPU inventory. |
+| `nixgpu.conductor.package` | package | — (the flake module wrapper sets `packages.<system>.cdct`) | cdct package. |
+| `nixgpu.conductor.trayPackage` | null or package | `null` | Optional tray client installed into the system profile. |
+| `nixgpu.conductor.user` | str | `"cdct"` | Unprivileged account the daemon runs as. |
+| `nixgpu.conductor.group` | str | `"cdct"` | Group that owns the sockets and may talk to the daemon. |
+| `nixgpu.conductor.socket.path` | path | `"/run/cdct/control.sock"` | Socket-activated control socket. |
+| `nixgpu.conductor.socket.mode` | str (octal mode) | `"0660"` | Mode of every socket. |
+| `nixgpu.conductor.stateDir` | path | `"/var/lib/cdct"` | State directory holding the holder table. |
+| `nixgpu.conductor.channelDir` | path | `"/run/cdct/channels"` | Directory of per-instance channel sockets. |
+| `nixgpu.conductor.policy.memory.gpuVmClaimMiB` | positive int | `24576` | Fixed RAM claim of every GPU VM, in MiB. |
+| `nixgpu.conductor.policy.memory.swap.enable` | bool | `true` | Whether swap may cover a shortfall. |
+| `nixgpu.conductor.policy.memory.swap.maxGapMiB` | unsigned int | `8192` | Largest gap swap may cover, in MiB. |
+| `nixgpu.conductor.policy.memory.swap.someAvg10Limit` | number 0–100 | `10` | Memory PSI `some avg10` limit for swap use. |
+| `nixgpu.conductor.policy.memory.swap.fullAvg10Limit` | number 0–100 | `5` | Memory PSI `full avg10` limit for swap use. |
+| `nixgpu.conductor.policy.ladder.vramFullFraction` | number >0–1 | `0.85` | VRAM-used fraction above which the card counts as full. |
+| `nixgpu.conductor.policy.ladder.gttDeltaBytes` | unsigned int | `67108864` | GTT growth per tick below which spill is noise. |
+| `nixgpu.conductor.policy.ladder.graceTicks` | unsigned int | `2` | Starved ticks before a scale-down is justified. |
+| `nixgpu.conductor.policy.ladder.cooldownSecs` | unsigned int | `18` | Wait after a reclaim for freed VRAM to land. |
+| `nixgpu.conductor.policy.ladder.desktopPriority` | unsigned int | `2000000` | Synthetic priority of the desktop session. |
+| `nixgpu.conductor.policy.ladder.brokerPriority` | unsigned int | `1000` | Synthetic priority of the broker starvation signal. |
+| `nixgpu.conductor.policy.ladder.guardGraceTicks` | positive int | `5` | Zero-reading observations before a plugin restart. |
+| `nixgpu.conductor.policy.ladder.guardCooldownSecs` | unsigned int | `300` | Wait after a plugin restart before judging again. |
+| `nixgpu.conductor.gpu.name` | str | `"gpu"` | Card name in the hardware inventory. |
+| `nixgpu.conductor.gpu.functions` | list of submodule | `[]` | PCI functions that form the card. |
+| `nixgpu.conductor.gpu.functions.*.address` | str (PCI address) | — | PCI address of the function. |
+| `nixgpu.conductor.gpu.functions.*.role` | enum `video`/`audio`/`usb`/`serial`/`other` | `"other"` | What the function does on the card. |
+| `nixgpu.conductor.gpu.inventoryFile` | path (read-only) | `"/etc/nixgpu/gpu-inventory.json"` | Where the rendered inventory is installed. |
+| `nixgpu.conductor.instances` | attrsOf submodule | `{}` | Instances the daemon knows, keyed by name. |
+| `nixgpu.conductor.instances.*.class` | enum `dev`/`desktop`/`ci`/`office` | — | cwld class of the instance. |
+| `nixgpu.conductor.instances.*.guestOs` | enum `linux`/`freebsd`/`macos`/`windows` | — | Guest operating system. |
+| `nixgpu.conductor.instances.*.install` | null or str | `null` | Install (disk) identity. |
+| `nixgpu.conductor.instances.*.memoryMiB` | null or positive int | `null` | Fixed memory claim, when the class has one. |
+| `nixgpu.conductor.instances.*.residentMiB` | null or unsigned int | `null` | Memory held while stopped or idle. |
+| `nixgpu.conductor.instances.*.channel` | null or path | `"<channelDir>/<name>.sock"` | Virtio-serial channel socket path; `null` for no channel. |
+| `nixgpu.conductor.tenants` | attrsOf submodule | `{}` | Host tenants of the card. |
+| `nixgpu.conductor.tenants.*.ladder` | enum `gpu-desktop`/`gpu-interactive`/`gpu-besteffort` | — | The tenant's rung on the ladder. |
+| `nixgpu.conductor.targets` | attrsOf submodule | `{}` | Kernels the CLI and tray can switch to. |
+| `nixgpu.conductor.targets.*.label` | str | — | Tray entry text. |
+| `nixgpu.conductor.targets.*.holder` | str | `""` | Label shown while the target holds the card. |
+| `nixgpu.conductor.targets.*.kernel` | str | — | `host`, or the name of an instance that gets the card. |
+| `nixgpu.conductor.settingsFile` | path (read-only) | `"/etc/cdct/config.json"` | Where the rendered daemon configuration is installed. |
+
+## Usage
+
+A NixOS host with a single AMD card:
+
+```nix
+{
+  inputs.nixgpu.url = "git+https://git.corbet.ch/corbet-nix/nixgpu-corbet-ch.git";
+
+  outputs = { self, nixpkgs, nixgpu, ... }: {
+    nixosConfigurations.host-a = nixpkgs.lib.nixosSystem {
+      modules = [
+        nixgpu.nixosModules.stableDevicePaths
+        nixgpu.nixosModules.toolchain
+        {
+          nixgpu.stableDevicePaths = {
+            enable = true;
+            devices.gpu0 = {
+              vendor = "amd";
+              pciId = "0x1002";
+              vramMiB = 16384;
+              address = "0000:0a:00.0";
+            };
+          };
+
+          nixgpu.toolchain = {
+            enable = true;
+            vendor = "amd";
+            capabilities.compute.enable = true;
+            capabilities.probes.enable = true;
+          };
+        }
+      ];
+    };
   };
-  ```
+}
+```
 
-  `bus` is a discriminator, not decoration: a PCI device is matched on
-  `ATTRS{vendor}` and a platform device on `DRIVERS`, and until that split
-  existed a virtual DRM device (`evdi`) was **undeclarable**. That was a
-  correctness hole rather than a cosmetic gap — the inventory is the only place
-  this family states which DRM devices a host has, and a consumer that can only
-  *exclude* devices has to compute the complement of the permitted set against
-  it. An undeclared device is not absent from the machine; it is absent from the
-  restriction. `hasRenderNode` is a fact about the driver (set at compile time
-  by `DRIVER_RENDER`), not a preference, and decides whether a `renderD*` rule
-  is worth emitting at all.
+A system-manager host on Arch/CachyOS needs nixarch's `packages` module
+composed, because the Arch-plane modules write `nixarch.packages.*`:
 
-  Set `address` (a device's PCI `domain:bus:device.function` or platform instance name) on an
-  entry and it also gets `cardNamePath`/`renderNamePath` — a fourth symlink family,
-  `/dev/dri/by-name/<key>-card`/`-render`, keyed on the device's own attrset key. This is the one
-  that is actually safe to put in `WLR_DRM_DEVICES`: wlroots splits that variable on a bare colon
-  with no escaping, so `cardPath`'s `pci-0000:0a:00.0-card` spelling silently breaks into three
-  nonexistent paths, and `by-vendor` (colon-free) is ambiguous the moment two devices share a
-  vendor. `by-name` is both colon-free and, because an attrset key can't collide, unambiguous even
-  between identical cards. See `modules/stable-device-paths/options.nix` for the full argument.
-- **`evdi`** *(NixOS + system-manager)* — the virtual DRM device a DisplayLink
-  dock draws through. ⚠ `initial_device_count` defaults to **0** upstream, so a
-  bare module load registers no device at all and every other signal says it
-  worked; this module always writes the parameter. The N devices are created at
-  `module_init()` and survive dock removal, while their USB relationship must be
-  detached so the same card can be reused. evdi v1.15.0 gets that notifier wrong
-  and leaks a stale card; `lib.evdiHotUnplug` carries the two upstream PR #581
-  commits until a release contains them. With that correction, plugging a dock is
-  a **connector** hotplug on a card that is already there. One evdi device = one
-  connector = one monitor.
-- **`displaylink`** *(NixOS + system-manager)* — DisplayLinkManager, evdi's
-  proprietary userland, modelled with its real dependency on the module being
-  loaded. Deliberately a separate module from `evdi`: the two halves are
-  independently placeable, and in the container case they do not even run on the
-  same system. The NixOS plane is Wayland-shaped and refuses to run beside
-  nixpkgs' own X11-keyed DisplayLink module; the Arch plane carries the
-  dependency override that stops one unsatisfiable `evdi` dependency from
-  aborting the AUR reconcile for every package on the box, and replaces the
-  vendor unit's impossible container-local `modprobe` with a condition on the
-  host-owned module visible through `/sys`.
-- **`toolchain`** *(NixOS + system-manager)* — **vendor × capability × platform**: which
-  silicon this host has, and what it wants to DO with it (display, hardware
-  video, compute, AI inference, 32-bit gaming, container exposure, probes, diagnostics),
-  resolved to real package names per plane. See
-  [modules/toolchain/README.md](modules/toolchain/README.md) for the full design
-  and the boundary this module draws against the sibling
-  [nixllm](https://github.com/corbet-nix/nixllm-corbet-ch) project.
+```nix
+{
+  imports = [
+    nixgpu.systemManagerModules.toolchain
+    nixgpu.systemManagerModules.stableDevicePaths
+  ];
 
-  ```nix
   nixgpu.toolchain = {
     enable = true;
     vendor = "amd";
-    capabilities.compute.enable = true;   # ROCm, on top of the plain driver runtime
-    capabilities.probes.enable = true;      # glxinfo, vainfo, wayland-info
-    capabilities.diagnostics.enable = true; # rocm-smi, rocminfo, radeontop, ...
+    capabilities.compute.enable = true;
   };
-  ```
 
-  Every capability defaults OFF — a cluster node running prebuilt images (whose
-  containers carry their own toolkit) wants `probes` and `diagnostics` only, not the
-  multi-gigabyte compute SDK; a workstation wants more. See
-  `lib/catalogue.nix` for what each capability installs, per vendor, per plane,
-  and why.
+  nixgpu.stableDevicePaths = {
+    enable = true;
+    devices.gpu0 = { vendor = "amd"; pciId = "0x1002"; vramMiB = 16384; };
+  };
+}
+```
 
-  Each plane carries its own real implementation rather than a shared list with
-  a translation table, because the platforms disagree about more than spelling:
-  ROCm is three packages on Arch and one attribute set in nixpkgs, and NVIDIA's
-  userspace driver is a package on Arch but a *hardware option* on NixOS. The
-  NixOS module deliberately does not configure `hardware.nvidia` — driver choice
-  belongs to whoever knows the machine — and warns if the toolkit would install
-  with no driver behind it. On the Arch plane, this module never reaches into
-  nixpkgs at all: a selected package comes from pacman/AUR, structurally, not
-  merely by convention — see `modules/toolchain/system-manager.nix`'s own header.
+Rendering the Kubernetes modules through nixidy:
+
+```nix
+{
+  environment = nixidy.lib.mkEnv {
+    pkgs = nixpkgs.legacyPackages.x86_64-linux;
+    modules = [
+      nixgpu.nixidyModules.device-tokens
+      nixgpu.nixidyModules.priority-ladder
+      nixgpu.nixidyModules.pressure-watcher
+      nixgpu.nixidyModules.ondemand-front
+      {
+        nixidy.target.repository = "https://example.org/example-org/example-gitops.git";
+        nixidy.target.branch = "main";
+
+        nixgpu.deviceTokens.enable = true;
+
+        nixgpu.priorityLadder.enable = true;
+
+        nixgpu.pressureWatcher.enable = true;
+        nixgpu.pressureWatcher.nodeSelector = { gpu = "amd"; };
+
+        nixgpu.ondemandFront = {
+          enable = true;
+          caddyImage = "registry.example.org/caddy-sablier:latest";
+          apps.example-gpu-app = {
+            host = "gpu-app.example.org";
+            upstream = "example-gpu-app.example-ns.svc.cluster.local";
+            port = 8080;
+            group = "example-gpu";
+          };
+        };
+      }
+    ];
+  };
+}
+```
+
+For Home Manager, import `nixgpu.homeManagerModules.stableDevicePaths` and set
+`nixgpu.stableDevicePaths.devices`; that projection derives the typed paths
+but emits no rules.
+
+## Integration with sibling repositories
+
+Flake inputs that are not nixpkgs:
+
+| Input | Kind | Used for |
+|---|---|---|
+| `nixidy` | flake (`github:arnarg/nixidy`) | The module system the `nixidyModules` render against; also `lib.mkEnv` in `all-modules-render`. |
+| `nixhost` | family flake | `nixhost.lib.probeFact`, closed over in `systemManagerModules.displaylink` to read `nixarch.packages.enable`. |
+| `cdct-src` | non-flake source (`flake = false`) | The locked `cdct` crate source built by `packages.<system>.cdct` and `cdct-tray`. |
+
+Within the family:
+
+- No sibling `nix*` repository currently lists this repository as a flake
+  input.
+- `nixhost` reads this repository's `nixgpu.stableDevicePaths.devices`
+  inventory through the shared `probeFact` idiom, without a flake input edge
+  in either direction.
+- The Arch/CachyOS plane writes options declared by the sibling `nixarch`
+  repository: `nixarch.packages.pacman` and `nixarch.packages.aur` from
+  `toolchain`/`evdi`/`displaylink`, and `nixarch.packages.assumeInstalled`
+  from `displaylink.assumeEvdiInstalled`. Those modules expect nixarch's
+  `packages` module to be composed on the host; this is a write of options,
+  not a flake input.
+- `displaylink` uses `probeFact` to detect whether nixarch's package
+  reconciler is actually enabled, so a composed-but-disabled reconciler is
+  reported rather than silently ignored.
+
+Related documents in this repository: [CONTRACT.md](CONTRACT.md) (behaviour
+contract for the arbitration modules), [studies/](studies/) (design notes),
+[bench/](bench/) (a template harness for a live cluster), and the per-module
+READMEs under [modules/](modules/).
+
+## Requirements
+
+The nixidy modules are built for a declarative GitOps cluster: manifests
+rendered by nixidy and reconciled by Argo CD. They emit nixidy `applications`
+objects (with `project` and, where relevant, sync-policy and Argo CD
+annotations) and assume that delivery path rather than hand-applied YAML.
+
+## Checks and tests
+
+`nix flake check` evaluates the `checks.<system>` outputs. The repository's CI
+selects checks through `.ci/ccid.toml` and runs them with `.ci/run-cached.sh`
+on a shared runner; the `verify` job selects `native` and `list`, and the
+manual `heavy` job selects `all-systems`.
+
+| Check | What it verifies |
+|---|---|
+| `all-modules-render` | Renders all four `nixidyModules` through `nixidy.lib.mkEnv` using `examples/all/values.nix`, producing `environmentPackage`. |
+| `stable-device-paths` | Evaluates `modules/stable-device-paths/options.nix`: field guards and per-bus requirements, the derived `vendors` map, generated udev rules, and the same-vendor/same-driver ambiguity refusals. |
+| `evdi` | Evaluates both the NixOS and system-manager planes of `nixgpu.evdi` against stub host options and asserts the exact generated text. |
+| `evdi-hot-unplug` | Applies the two carried PR #581 patches to the evdi v1.15.0 source and greps the patched source for the expected removal and device-destruction code. |
+| `displaylink` | Evaluates both planes against stub host options, passing the same `probeFact` the flake passes to the module, and asserts the generated dependency and unit text. |
+| `conductor` | Evaluates `modules/conductor/` against stub host options and reads the rendered config, inventory, unit settings and assertions. |
+| `toolchain` | Eval-time tests for `lib/resolve.nix` with fixture tables, `modules/toolchain/options.nix` against the real catalogue, and both plane backends (the Arch backend is evaluated with no `pkgs` module argument). |
+
+The `bench/` directory is not part of `checks`: it is a shell harness for a
+live cluster and is described in [bench/README.md](bench/README.md).
 
 ## Status
 
-**Pre-alpha, and fully dogfooded: the originating production cluster runs
-ALL FOUR modules.** `device-tokens`, `priority-ladder`, `pressure-watcher`,
-and `ondemand-front` were adopted back into the production single-GPU cluster
-they were extracted from (in-place, no object recreation) — the generalized
-forms are **live-verified on the real 16 GiB RDNA2 card**, scheduling,
-guarding, and fronting real tenants today (even the tenant label domain runs
-on this repo's `nixgpu.corbet.ch/*` defaults). Each module directory
-documents its options (`nixidyModules.*`). [CONTRACT.md](CONTRACT.md) is the
-behavior contract the platform is built and tested against.
+The four nixidy arbitration modules and all Level-1 host modules are
+implemented and exported. `nix flake check` renders the nixidy modules from
+placeholder values, which proves they evaluate and render; it does not prove
+that they arbitrate correctly on real hardware. Correctness against a live
+cluster is exercised by the separate `bench/` harness.
 
-The repository can now also demonstrate that on its own: `nix flake check`
-renders **all four modules** through real nixidy, from the placeholder values in
-[examples/all](examples/all). That is a narrow claim on purpose — it proves the
-modules evaluate and render, not that they arbitrate correctly, which is what the
-live dogfooding above is evidence for. Until this landed, `nixidy` was not even a
-flake input here, so nothing in CI evaluated these modules at all.
+`nixgpu.conductor` is a deployment module only: the daemon software is the
+`cdct` crate, built from `cdct-src`. The module is off by default and no
+configuration in this repository enables it.
 
-Worth noting what that check needed: of every option across all four modules,
-**exactly one has no default** (`ondemandFront.caddyImage`). The arbiter is
-almost entirely knowledge, because how a card is shared does not vary by site.
-
-The token cap is proven across a real range on that card, not just at one
-setting: raised live from 2 to 3 to 16, with a deliberate thundering-herd
-stress test at 16 (six best-effort tenants demanding 18 GiB on a 16 GiB card)
-holding `gpu_reset` at 0 throughout — the excess demand degrades by
-OOM-retry-loop, never a reset. A real broker-blindness gap under contention
-(a multi-model LLM server whose pod stayed Ready while a specific model
-starved for VRAM) was also found and closed the same day, end to end through
-the production request path, and is what motivated `pressure-watcher`'s
-`brokerStatusUrl` and `killCooldownTicks` options below.
-
-None of this is a claim of "production-hardened" or "no known issues": every
-fix above shipped and was verified today, under deliberately adversarial
-synthetic load, with zero multi-day organic soak time yet. Idempotent-batch
-durability under forced preemption (contract B13) remains architecturally
-sound but unexercised by the bench (a SKIP, not a PASS), and desktop
-GTT-spill thresholds (B9) are still untuned against a real gaming session —
-see the [`pressure-watcher` README](modules/pressure-watcher/README.md) for
-both.
-
-## Requirements (deliberate, not negotiable)
-
-`nixgpu` is built for a declarative GitOps cluster: **nixidy-rendered
-manifests synced by Argo CD** — the spine that the sibling
-[nixk3s](https://github.com/corbet-nix/nixk3s-corbet-ch) project ships. If
-you hand-apply YAML, this project is not for you; the manifests are rendered,
-versioned, and reconciled, and the modules assume that delivery path.
-
-## Related projects
-
-Part of an interoperating set — usable independently, designed together:
-
-- [nixk3s](https://github.com/corbet-nix/nixk3s-corbet-ch) — the ground:
-  bare-metal k3s on NixOS + the nixidy → Argo CD GitOps spine.
-- [nixllm](https://github.com/corbet-nix/nixllm-corbet-ch) — the serving
-  lane: one shared LLM broker where the model store IS the registry
-  (implements this contract's B4/B10/B14/B15). Its generator mirrors this
-  repo's `nixgpu.sysfs.vramTotalAttr` (see `pressure-watcher`'s README) for
-  live VRAM size, instead of hardcoding amdgpu's attribute name a second time.
-- [nixapps](https://github.com/corbet-nix/nixapps-corbet-ch) — the
-  tenants: curated app modules (image generation, TTS, …) that consume
-  `nixgpu`'s three-line GPU contract.
+A `nixosModules.kernel` module (optional dmem accounting / TTM eviction-order
+patches) is listed in `flake.nix` as planned and is not an output.
 
 ## Licence
 
