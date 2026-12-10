@@ -387,9 +387,8 @@ was insufficient); (2) more fundamentally, the vram-hog allocator's
 all-or-nothing behavior means a hog sized to fail holds zero VRAM and can
 never cross the watcher's pressure gate on its own, regardless of timing —
 the current two-tenant (filler + force-hog) design and the free-token
-pre-check above are the fix for that deeper cause. See
-`~/agents/knowledge/fleet/server/gpu-platform.md` (private) or the project's
-own commit history for the full diagnostic trail, including the adversarial
+pre-check above are the fix for that deeper cause. See the project's own
+commit history for the full diagnostic trail, including the adversarial
 review that caught the token-exhaustion and clock-ordering gaps in the
 first attempt at this fix.
 

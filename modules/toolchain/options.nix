@@ -24,8 +24,8 @@
 # than broadly useful -- the same default would hand every host that enables this module a 32-bit
 # gaming stack and a container runtime hook it never asked for. This module's own catalogue is
 # closer in spirit to nixfs's `filesystems` option (declare what you actually need) than to its
-# `tools.*` (a generic toolkit everyone wants); see ../../lib/catalogue.nix's own header. No live
-# host depended on the old default -- CORBET-ELITEBOOK already overrides both flags to `false`
+# `tools.*` (a generic toolkit everyone wants); see ../../lib/catalogue.nix's own header. No
+# host depended on the old default -- the one consumer already overrides both flags to `false`
 # explicitly, and no other host composes this module yet -- so flipping it costs nothing today.
 { lib, config, ... }:
 let
@@ -204,7 +204,7 @@ in
         `pacman -S` cannot resolve them -- it fails the whole transaction with "target not found".
         `openvino-bin` is AUR today; wired into `nixarch.packages.aur` the same way
         `archPackages` is wired into `nixarch.packages.pacman`. (The Intel compute SDK used
-        to be the AUR `intel-oneapi-basekit-2025`; since 2026-09-16 it is the official
+        to be the AUR `intel-oneapi-basekit-2025`; it is now the official
         `intel-oneapi-toolkit`, so it no longer appears here.)
       '';
     };

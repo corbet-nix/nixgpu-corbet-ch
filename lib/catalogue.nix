@@ -20,14 +20,14 @@
 # either baked into nixpkgs' `mesa` derivation already (so nothing to add) or is a NixOS *option*
 # rather than a package at all (`hardware.graphics.enable32Bit`, handled by
 # ../modules/toolchain/nixos.nix directly, never by this table -- same asymmetry
-# docs/module-layout.md documents for nixdesktop's gvfs/portals roles in the infra repo: a package
-# list on one plane, a real option on the other).
+# nixdesktop has for its gvfs/portals roles: a package list on one plane, a real option on the
+# other).
 #
-# EVERY PACKAGE NAME BELOW WAS VERIFIED LIVE against CORBET-ELITEBOOK's actual pacman/paru sync
+# EVERY PACKAGE NAME BELOW WAS VERIFIED against the package database: the actual pacman/paru sync
 # databases (cachyos + cachyos-extra-v3 + extra + multilib + AUR) and this repo's own pinned
-# nixpkgs (`nix eval` against the exact `flake.lock` revision), 2026-08-04 -- not guessed, and not
-# copied from the generic vendor advice that named some of these. Where that live check overturned
-# the generic advice, the entry's own comment says so.
+# nixpkgs (`nix eval` against the exact `flake.lock` revision) -- not guessed, and not copied from
+# the generic vendor advice that named some of these. Where that check overturned the generic
+# advice, the entry's own comment says so.
 #
 # NEUTRAL vs VENDOR. Most capabilities vary by vendor. `probes` alone carries a `neutral` bucket:
 # packages that query WHATEVER GPU is present (mesa-demos' glxinfo, libva-utils' vainfo,
@@ -51,9 +51,9 @@
         derivation, which bundles the `radv` Vulkan driver together with the OpenGL one in ONE
         build. Arch packages them apart (`mesa` vs `vulkan-radeon`) for historical
         packaging-granularity reasons, so only the Arch plane needs an explicit entry -- the same
-        one-monolithic-package-vs-several-split-ones asymmetry `docs/module-layout.md` documents
-        for `gvfs` in the infra repo, just running in the opposite direction (there nixpkgs is the
-        monolith; here Arch is the split one).
+        one-monolithic-package-vs-several-split-ones asymmetry nixdesktop has for `gvfs`, just
+        running in the opposite direction (there nixpkgs is the monolith; here Arch is the split
+        one).
       '';
 
       intel.packages = [
@@ -82,10 +82,10 @@
         }
       ];
       intel.note = ''
-        The iHD driver (Broadwell and newer). LIVE-VERIFIED on CORBET-ELITEBOOK (2026-08-02):
-        `vainfo` reports the iHD driver with a full modern profile list (HEVC/VP9/AV1), confirming
-        it was needed AND already installed by hand -- this is the one entry that closes a real,
-        confirmed gap rather than a hypothetical one. The legacy i965 driver (`libva-intel-driver`)
+        The iHD driver (Broadwell and newer). Verified with `vainfo`, which reports the iHD driver
+        with a full modern profile list (HEVC/VP9/AV1), confirming it is needed for VA-API on this
+        hardware -- this is the one entry that closes a real, confirmed gap rather than a
+        hypothetical one. The legacy i965 driver (`libva-intel-driver`)
         is deliberately NOT modelled: its supported-hardware list stops well before Lunar
         Lake/Xe2-class silicon, so it would not even claim a device this new -- only create the
         `LIBVA_DRIVER_NAME` ambiguity two VAAPI drivers invites, for zero functional gain.
@@ -129,7 +129,7 @@
         # Official repo (cachyos-extra-v3/extra), NOT AUR. Replaces the retired AUR
         # `intel-oneapi-basekit-2025`, which conflicts with this toolkit (both provide
         # intel-oneapi-mkl et al) while the toolkit is what `ggml-sycl` (via intel-llm)
-        # and `python-pytorch` actually resolve against live (2026-09-16).
+        # and `python-pytorch` actually resolve against.
         {
           arch = "intel-oneapi-toolkit";
           nixpkgs = null;
@@ -151,7 +151,7 @@
         }
       ];
       intel.note = ''
-        LIVE EVIDENCE (CORBET-ELITEBOOK, 2026-08-04, `pacman -Qi`): `intel-oneapi-basekit-2025`'s
+        EVIDENCE (`pacman -Qi`): `intel-oneapi-basekit-2025`'s
         own `Required By` is `python-pytorch` -- and python-pytorch's own `Depends On` names
         `intel-oneapi-mkl`, not the basekit. The basekit satisfies that dependency only because it
         `Provides: intel-oneapi-mkl` alongside everything else it bundles; the OFFICIAL, non-AUR
@@ -166,7 +166,7 @@
 
         This is evidence, not a removal recommendation: whether swapping to the narrow
         `intel-oneapi-mkl` still lets `llama.cpp-sycl-bin` run has not been tested, and this pass
-        does not touch what is installed on the live host either way -- see
+        does not change what any host has installed either way -- see
         modules/toolchain/README.md's obsolescence section for the full writeup.
       '';
 
@@ -279,8 +279,8 @@
     # whichever driver it already resolved (and which `hardware.nvidia` itself also respects for
     # the proprietary stack). ../modules/toolchain/nixos.nix sets that option directly when this
     # capability is enabled, instead of walking a package list that would have nothing real in it
-    # -- the same "package list on Arch, real option on NixOS" split docs/module-layout.md
-    # documents for nixdesktop's portals/gvfs roles in the infra repo.
+    # -- the same "package list on Arch, real option on NixOS" split nixdesktop has for its
+    # portals/gvfs roles.
     nixosOption = [
       "hardware"
       "graphics"
@@ -342,12 +342,11 @@
           arch = "rocminfo";
           nixpkgs = "rocmPackages.rocminfo";
         }
-        # Not in the old toolchain.monitoring table at all -- these two are corbet-devops' own
-        # hand-written GPU-observability list (infra `hosts/nixnas.nix`, added 2026-07-21 "during
-        # the shared-GPU platform work", after a ComfyUI ring-timeout hang was invisible until
-        # someone SSH'd in and grepped dmesg). Folding them in here is what lets that host file
-        # drop its raw package list for this module -- see this repo's own README bare-metal
-        # section and the infra reconciler delta for corbet-server.
+        # Not in the old toolchain.monitoring table at all -- these two come from a hand-written
+        # GPU-observability list, added after a compute-workload ring-timeout hang stayed
+        # invisible until someone logged in and grepped dmesg. Folding them in here is what lets a
+        # host drop its raw package list for this module -- see this repo's own README bare-metal
+        # section.
         {
           arch = "radeontop";
           nixpkgs = "radeontop";
@@ -374,8 +373,8 @@
       ];
       intel.note = ''
         `intel-gpu-tools`' flagship tool, `intel_gpu_top`, does NOT support the `xe` kernel driver
-        (Lunar Lake/Battlemage-class hardware and newer) -- live-tested against CORBET-ELITEBOOK's
-        actual device: `intel_gpu_top -L` finds "Intel Lunarlake (Gen20)" fine, but sampling fails
+        (Lunar Lake/Battlemage-class hardware and newer) -- tested against a real device:
+        `intel_gpu_top -L` finds "Intel Lunarlake (Gen20)" fine, but sampling fails
         with "Failed to detect engines! ... Kernel 4.16 or newer is required for i915 PMU support",
         an i915-only code path upstream has confirmed will not be fixed in this tool (Xe monitoring
         is being built as a separate `gputop` tool in the same package instead, igt-dev, March

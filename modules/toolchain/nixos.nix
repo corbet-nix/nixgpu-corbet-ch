@@ -62,9 +62,8 @@ in
     # single vendor-neutral option, which makes `hardware.graphics` (and, for the proprietary
     # stack, `hardware.nvidia`) install the 32-bit variant of whichever driver it already resolved.
     # Every OTHER capability resolves through the ordinary `packageNames` list above; this is the
-    # one deliberate exception, not a pattern to extend casually -- see docs/module-layout.md in
-    # the infra repo for the same "package list on Arch, real option on NixOS" split, documented
-    # there for nixdesktop's own portals/gvfs roles.
+    # one deliberate exception, not a pattern to extend casually -- nixdesktop has the same
+    # "package list on Arch, real option on NixOS" split for its own portals/gvfs roles.
     hardware.graphics.enable32Bit = lib.mkIf cfg.capabilities.gaming32.enable true;
 
     # Driver enablement is NOT set here -- see the header. A host wanting the proprietary NVIDIA

@@ -26,7 +26,7 @@
 # `nixgpu.toolchain`'s Arch plane already writes `nixarch.packages.pacman`. It is a write, not a
 # cross-repo read, so it needs no flake input and no `probeFact`; what it does need is for
 # nixarch's `packages` module to be composed on the host, and that requirement CANNOT be made
-# conditional. Both obvious ways of trying were measured on this nixpkgs (2026-07-31), and both
+# conditional. Both obvious ways of trying were measured on this nixpkgs, and both
 # fail:
 #
 #   * `lib.mkIf false { nixarch.packages.aur = [ ]; }` -> still "The option `nixarch' does not

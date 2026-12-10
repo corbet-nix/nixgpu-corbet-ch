@@ -36,7 +36,7 @@
 # write needs no flake input and no probe -- it is the same direction `nixgpu.toolchain`'s Arch
 # plane already writes `nixarch.packages.pacman`. What it does need is nixarch's `packages` module
 # composed on the host, and THAT REQUIREMENT CANNOT BE MADE CONDITIONAL. Both ways of trying were
-# measured on this nixpkgs (2026-07-31):
+# measured on this nixpkgs:
 #
 #   * `lib.mkIf false { nixarch.packages.aur = [ ]; }` still fails with "The option `nixarch' does
 #     not exist" -- `mkIf` is pushed DOWN into each attribute before options are matched, so a

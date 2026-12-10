@@ -163,7 +163,7 @@ observation, not a bench verdict.
 This is the first cut of the bench harness: every scenario in the table
 above is implemented and runnable end-to-end against a real cluster with the
 requirements above satisfied. It has since been run against a real cluster
-end-to-end — see [RESULTS.md](RESULTS.md) for the transcribed 2026-07-22
+end-to-end — see [RESULTS.md](RESULTS.md) for the transcribed
 report (a template bug in `tenants/vram-hog.yaml` was found and fixed by that
 first run, then a full S1/S2/S9/S11 sequence passed, S11 included: 600s of
 chaos, 120 generators fired, no invariant violations). Not yet done, and

@@ -892,7 +892,7 @@ let
 
     # ── secondaryFunctions: the OTHER PCI functions of the same physical card ──────────────
     #
-    # Shipped 2026-08-01 (commit 3387b01) with no test at all -- this section is that gap
+    # Shipped with no test at all -- this section is that gap
     # closed. The option records a FACT (another function of this card exists, at a sibling PCI
     # address) and derives a read-only `devicePath` from it; it generates no udev rule of its
     # own, which the last case below pins.

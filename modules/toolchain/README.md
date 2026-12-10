@@ -17,7 +17,7 @@ matters at all.
    `videoAccel`, `compute`, `aiInference`, `gaming32`, `containerExposure`, `probes`,
    `diagnostics`. This is
    the new axis. The old version of this module had exactly two booleans (`sdk`, `monitoring`) --
-   coarse enough that the one real gap this catalogue closes (Intel VA-API on the elitebook) had
+   coarse enough that the one real gap this catalogue closes (Intel VA-API on a laptop) had
    to be declared through the `extraPackages` escape hatch rather than as a first-class selection.
    Each capability is defined once in `../../lib/catalogue.nix`, with a `summary` describing what
    it is for -- read that file for the packages, the evidence behind each one, and the notes on
@@ -66,7 +66,7 @@ Worked examples, weakest case first:
   build-time tool for the device, not a thing that runs a model itself.
 - **`intel-oneapi-toolkit`** -- substrate. The official oneAPI SDK bundle (MKL, oneDNN,
   the DPC++ compiler, VTune, Advisor) that `python-pytorch` and the SYCL runtimes resolve
-  against. Supersedes the AUR `intel-oneapi-basekit-2025` (retired 2026-09-16: it conflicts
+  against. Supersedes the AUR `intel-oneapi-basekit-2025` (retired: it conflicts
   with this toolkit while the toolkit is what the live dependency graph actually wants).
   `compute` capability.
 - **`openvino-genai-bin`** -- THE FIRST HARD ONE, and it lands in nixllm. Its own AUR `Depends On`
@@ -76,10 +76,10 @@ Worked examples, weakest case first:
   `Required By: intel-llm` (an app). The honest test question answers itself: nobody installs
   `openvino-genai-bin` except to run generative models.
 - **official `llama-cpp` (+ `ggml-sycl`)** -- an LLM inference **server**, now nixllm's
-  territory (moved there 2026-09-16; the old AUR `llama.cpp-sycl-bin` was deleted
+  territory (moved there; the old AUR `llama.cpp-sycl-bin` was deleted
   upstream). Being vendor-specific does not make it substrate: CUDA's own
-  `llama.cpp` build is not part of `nixgpu.toolchain` either, and this repo's own operator has
-  already named the general shape ("llama.cpp being obviously an llm tool"). What makes it FEEL
+  `llama.cpp` build is not part of `nixgpu.toolchain` either, and the general shape is settled:
+  an LLM server is an app, not substrate. What makes it FEEL
   close to the line is that it needs the SYCL runtime present to execute -- but needing a runtime
   is true of every app in nixllm's catalogue (the shared LLM broker needs ROCm too, and nixllm is
   not part of nixgpu for that reason). nixllm's territory.
@@ -97,46 +97,41 @@ Worked examples, weakest case first:
 `litert-lm`, `anythingllm-cli-bin`, `python-openai`, `python-openai-whisper`, `python-pyopencl`,
 `python-tiktoken`, `python-transformers` all belong in nixllm's own catalogue, not nixgpu's.
 `openvino-bin`, `intel-npu-compiler` and `intel-oneapi-toolkit` are the three that move the
-OTHER way -- out of the informal "nixllm — 14" bucket in infra's `docs/undeclared-packages.md` and
-into this module's `aiInference`/`compute` capabilities, which is what actually declares them
-(see the infra wiring below).
+OTHER way -- out of an informal nixllm bucket and into this module's `aiInference`/`compute`
+capabilities, which is what actually declares them.
 
 ### A second boundary, found along the way: nixgpu vs nixgames
 
-Not asked for, but surfaced by the same audit: archlxc's `lib32-mesa`, `lib32-vulkan-radeon`,
+Surfaced by the same audit: a gaming host's `lib32-mesa`, `lib32-vulkan-radeon`,
 `lib32-vulkan-icd-loader` (this module's `gaming32` capability) are the 32-bit **graphics driver**
 a game needs; the sibling `nixgames` project already declares the 32-bit **gaming tools** on top
-of it (`lib32-gamemode`, `lib32-mangohud`, `steam`, `cachyos-gaming-meta` -- see infra's
-`hosts/archlxc/games.nix`). Same layering as the nixllm boundary, one level lower: driver vs. the
+of it (`lib32-gamemode`, `lib32-mangohud`, `steam`, `cachyos-gaming-meta`). Same layering as the nixllm boundary, one level lower: driver vs. the
 thing that uses it. Neither repo currently declares the other's half; this module closes nixgpu's.
 
 ## Packages NOT modelled here, and why
 
-- **`chwd`** (CachyOS hardware detection) -- not a first-class install at all. Live-checked
-  (`pacman -Qi chwd` on CORBET-ELITEBOOK): `Required By: cachyos-kernel-manager`, `Install Reason:
-  Installed as a dependency for another package`. Per infra's own `docs/module-layout.md`
-  ("dependencies are not declarations"), once `nixarch` declares `cachyos-kernel-manager`, `chwd`
-  arrives transitively and needs no entry anywhere, nixgpu included.
+- **`chwd`** (CachyOS hardware detection) -- not a first-class install at all. Checked with
+  `pacman -Qi chwd`: `Required By: cachyos-kernel-manager`, `Install Reason: Installed as a
+  dependency for another package`. Under the rule that dependencies are not declarations, once
+  `nixarch` declares `cachyos-kernel-manager`, `chwd` arrives transitively and needs no entry
+  anywhere, nixgpu included.
 - **`ddcutil`** (DDC/CI monitor control) -- genuinely undeclared (`Install Reason: Explicitly
   installed`, `Required By: None`), but not a GPU-substrate concern: it queries/sets MONITOR
-  state over the DDC/CI protocol, consumed today only by infra's own `modules/shared/monitors.nix`
-  / `layouts.nix` (input-source detection). That file's comment claiming it is "already declared"
-  there is not accurate -- those files only reference `ddcutil getvcp 60` in a code comment, they
-  install nothing -- but the fix belongs in `nixdesktop`, the repo that actually models monitors,
+  state over the DDC/CI protocol, consumed by monitor and layout tooling (input-source detection).
+  If it needs declaring, that belongs in `nixdesktop`, the repo that actually models monitors,
   not here.
 
 ## Obsolescence review
 
-> SUPERSEDED 2026-09-16 for two rows: `llama.cpp-sycl-bin` was deleted from the AUR
+> SUPERSEDED for two rows: `llama.cpp-sycl-bin` was deleted from the AUR
 > (PRQ#86548; `extra` ships SYCL natively as `llama-cpp` + `ggml-sycl`, declared in nixllm
 > since) and the AUR `intel-oneapi-basekit-2025` conflicts with the official
 > `intel-oneapi-toolkit`, which is what the live graph (`ggml-sycl`, `python-pytorch`)
-> resolves against (nixgpu declares the toolkit since). The table below is the 2026-08-04
+> resolves against (nixgpu declares the toolkit since). The table below is the earlier
 > record, kept as evidence; do not act on those two rows.
 
-Every package the operator flagged as possibly-obsolete, checked live against CORBET-ELITEBOOK's
-actual `pacman -Qi`/`paru -Si` output and this repo's pinned nixpkgs (`nix eval` against the exact
-`flake.lock` revision), 2026-08-04:
+Every package flagged as possibly obsolete, checked against actual `pacman -Qi`/`paru -Si` output
+and this repo's pinned nixpkgs (`nix eval` against the exact `flake.lock` revision):
 
 | package | verdict | reason |
 |---|---|---|
@@ -151,11 +146,11 @@ actual `pacman -Qi`/`paru -Si` output and this repo's pinned nixpkgs (`nix eval`
 | `ddcutil` | **no action here, recommend nixdesktop** | not GPU substrate |
 | `intel-oneapi-basekit-2025` | **keep installed; evidence gathered, no removal recommended** | see below |
 
-### `intel-oneapi-basekit-2025` (11.39 GiB) -- the one the operator asked to flag prominently
+### `intel-oneapi-basekit-2025` (11.39 GiB) -- the one to flag prominently
 
-Explicit instruction: do NOT remove it, and do NOT recommend removal without evidence. This is the
-evidence, gathered live and cited so the removal decision (if ever made) is Julian's, not this
-pass's:
+Policy for this package: do NOT remove it, and do NOT recommend removal without evidence. This is
+the evidence, cited so that any removal decision (if ever made) rests on it rather than on this
+review:
 
 - `pacman -Qi intel-oneapi-basekit-2025` → `Required By: python-pytorch`. It provides a long list
   of sub-components as one AUR meta-package (`Provides: intel-oneapi-mkl, intel-oneapi-dnnl,
@@ -177,28 +172,28 @@ pass's:
   those two packages actually touch at runtime.
 
 **Reading**: the basekit's ~11 GiB includes a full C++/DPC++ compiler toolchain plus two profilers
-(VTune, Advisor) that nothing on this host appears to need merely to RUN (as opposed to build)
+(VTune, Advisor) that nothing on a typical host appears to need merely to RUN (as opposed to build)
 anything -- pytorch's real requirement is satisfiable by the narrow official `intel-oneapi-mkl`
 alone, and OpenVINO/NPU inference need none of it. What is NOT established by this evidence: does
 `llama.cpp-sycl-bin`'s SYCL backend need any basekit sub-component beyond what `intel-oneapi-mkl`
 alone would provide (a shared SYCL/Level-Zero runtime library, distinct from the dev-tools
 portion)? That would need a live test -- install the narrow package, remove the basekit, confirm
-`llama.cpp-sycl-bin` still runs against the GPU -- which this pass does not perform, per
-instruction. Recorded here as a finding for a future, deliberate, rollback-able pass.
+`llama.cpp-sycl-bin` still runs against the GPU -- which this review does not perform.
+Recorded here as a finding for a future, deliberate, rollback-able pass.
 
-## Bare-metal recommendation: corbet-server
+## Bare-metal recommendation: a headless k3s GPU node
 
-The operator was explicit that the bare-metal (Level 1, host-side) policy for corbet-server was
-undecided and asked for a researched recommendation, not a silent pick.
+The bare-metal (Level 1, host-side) policy for a headless GPU cluster node is a judgment call, so
+this section gives a researched recommendation, not a silent pick.
 
 **Recommendation: `vendor = "amd"`, `capabilities.probes.enable = true`,
 `capabilities.diagnostics.enable = true`, every other capability off.**
 
 Reasoning:
 
-- Every GPU-consuming workload on corbet-server today runs as a **k3s pod** through this repo's
-  own `device-tokens` module (`comfyui`, the shared `llm` broker, `rag` -- see infra's
-  `kubernetes/corbet-devops/gpu-substrate.nix`), not as a bare-metal process. Container images
+- Every GPU-consuming workload on such a node runs as a **k3s pod** through this repo's own
+  `device-tokens` module (an image-generation UI, a shared LLM broker, a RAG service), not as a
+  bare-metal process. Container images
   carry their own ROCm/compute toolkit baked in -- this module's own pre-existing documentation
   already states the resulting design principle exactly: *"the right shape for a cluster node
   running prebuilt images, where the container carries its own toolkit and the host only has to
@@ -213,17 +208,16 @@ Reasoning:
   honest config (nothing here would explain what it's for).
 - `probes`: **on** for the vendor-neutral graphics checks: `mesa-demos`, `libva-utils`, and
   `wayland-utils`.
-- `diagnostics`: **on**, and this is the one real, actionable vendor-telemetry change. Infra's `hosts/nixnas.nix`
-  today hand-installs `radeontop amdgpu_top nvtopPackages.amd rocmPackages.rocm-smi` directly in
-  `environment.systemPackages`, with a comment explaining they were added ad hoc on 2026-07-21
-  "during the shared-GPU platform work" after a ComfyUI hang was invisible until someone SSH'd in
-  and grepped `dmesg`. This module's `diagnostics`/`amd` catalogue cell now names exactly those
-  four packages plus `rocminfo` -- turning a hand-written list into a declared one, and adding
-  real coverage (`rocminfo`) the hand-written list never had. The separate `probes` capability
-  declares `mesa-demos`, `libva-utils`, and `wayland-utils`. See the infra
-  reconciler delta below.
+- `diagnostics`: **on**, and this is the one real, actionable vendor-telemetry change. A node that
+  hand-installs `radeontop amdgpu_top nvtopPackages.amd rocmPackages.rocm-smi` directly in
+  `environment.systemPackages` (typically added ad hoc after a compute-workload hang stayed
+  invisible until someone logged in and grepped `dmesg`) can drop that list. This module's
+  `diagnostics`/`amd` catalogue cell names exactly those four packages plus `rocminfo` -- turning
+  a hand-written list into a declared one, and adding real coverage (`rocminfo`) the hand-written
+  list never had. The separate `probes` capability declares `mesa-demos`, `libva-utils`, and
+  `wayland-utils`.
 
 This recommendation is a judgment call about workload placement (bare-metal vs. pods), not a
 mechanical fact the catalogue can derive -- flagged as such per this repo's own "no silent
-defaults" discipline. If a future bare-metal (non-podded) GPU workload ever lands on
-corbet-server, `compute` is one line to flip back on.
+defaults" discipline. If a bare-metal (non-podded) GPU workload ever lands on such a node,
+`compute` is one line to flip back on.

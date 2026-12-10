@@ -86,7 +86,7 @@ the field as empty and silently break engine discovery.
 
 ## Options (`nixgpu.pressureWatcher.*`)
 
-The three `sysfs.*` attribute names moved out of this table 2026-07-30 — they
+The three `sysfs.*` attribute names moved out of this table — they
 are no longer pressure-watcher-specific. See "`nixgpu.sysfs.*` — the amdgpu
 attribute names" below.
 

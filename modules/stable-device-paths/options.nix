@@ -10,9 +10,9 @@
 # WHY: DRM minor numbers are enumeration-order-dependent, not vendor-dependent. A BMC/IPMI virtual
 # VGA adapter frequently claims card0, pushing the real GPU to card1 or higher -- and that ordering
 # is not guaranteed stable across a kernel update, a firmware update, or boot-to-boot under an
-# async-probe kernel. Root-caused live 2026-07-24 on a production single-GPU cluster, then hit for
-# real on 2026-07-29 when a DisplayLink dock's `evdi` module took card1 and moved an RX 6800 to
-# card2 -- while a device-plugin was still binding a hardcoded /dev/dri/card1 into GPU pods.
+# async-probe kernel. Root-caused live on a production single-GPU cluster, then hit for real
+# when a DisplayLink dock's `evdi` module took card1 and moved an RX 6800 to card2 -- while a
+# device-plugin was still binding a hardcoded /dev/dri/card1 into GPU pods.
 #
 # THE FIX: a udev rule keyed on something the kernel derives from the hardware instead of on
 # enumeration index. `/dev/dri/by-vendor/<name>-card` / `-render` (PCI) and

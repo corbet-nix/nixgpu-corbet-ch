@@ -98,12 +98,12 @@ impossible on this hardware, unwired, or unnecessary. The honest move is to
 - **Per-tenant VRAM quotas / declared budgets:** violates the measure-don't-
   declare principle; a single operator needs no fairness accounting.
 
-## 2026-07-22 — the reactive model, stress-tested
+## The reactive model, stress-tested
 
 The two open questions this doc left hanging — is graceful-OOM degradation
 actually true at real oversubscription, and is the "broker-starvation
 side-signal" really the low-impact, deferrable gap it was guessed to be — were
-both settled the same day, live on the 16 GiB RDNA2 card.
+both settled live on the 16 GiB RDNA2 card.
 
 **Graceful degradation, confirmed at deliberate oversubscription.** A hand-built
 stress test (separate from the formal contract-bench harness) raised the

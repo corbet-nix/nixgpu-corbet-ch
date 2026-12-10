@@ -1,4 +1,4 @@
-# Bench validation report — 2026-07-22
+# Bench validation report
 
 Scope: the formal `run-bench.sh` harness only (the scenarios defined in
 `scenarios.md`), run against a live 16 GiB AMD RDNA2 (gfx1030) card on a k3s
@@ -7,7 +7,7 @@ Every verdict, number, and log line below is transcribed from an actual run;
 nothing here is estimated or rounded beyond what was recorded live.
 
 A separate, non-harness ad hoc stress test (a hand-built script, different
-topology, cap raised to 16) was also run the same day to chase a specific
+topology, cap raised to 16) was also run to chase a specific
 production incident and the fixes that came out of it — that work is out of
 scope for this file; see the project's own change history for it, not this
 report.

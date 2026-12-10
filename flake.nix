@@ -63,7 +63,7 @@
       # imported into a nixidy env's `modules` list and rendered to manifests for
       # Argo CD (see the sibling nixk3s project for the spine). Extracted from a
       # production single-GPU cluster; the generalized forms have been running
-      # live there since 2026-07-22, adopted back in-place — see README.md's
+      # live there, adopted back in-place — see README.md's
       # Status section for the verification detail (bench + adversarial stress).
       #
       # All four are arbitration, and none of them uses the GPU: device-tokens
@@ -160,7 +160,7 @@
         # Same mechanism as nixosModules.stableDevicePaths, written through environment.etc
         # because system-manager has no services.udev. A single-GPU laptop is not exempt from
         # DRM renumbering -- a DisplayLink dock inserts an `evdi` node and shifts everything
-        # after it, which is exactly how this surfaced on a two-GPU host on 2026-07-29.
+        # after it, which is exactly how this surfaced on a two-GPU host.
         stableDevicePaths = { ... }: {
           imports = [
             ./modules/stable-device-paths/options.nix

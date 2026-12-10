@@ -463,7 +463,7 @@ let
     # CATALOGUE entry (../../lib/catalogue.nix) must fail loudly via the explicit assertion this
     # module carries for exactly that (`missing` in ./nixos.nix), never resolve to a silent gap.
     # Proven by deliberately breaking the catalogue and observing this exact assertion fire -- see
-    # this repo's commit history / the operator's own break-restore record for that run, since a
+    # this repo's commit history for that run, since a
     # broken catalogue cannot be a fixture INSIDE this file without duplicating the whole table.
     (check "nixos/the-missing-package-assertion-is-wired-and-forces-cleanly-when-nothing-is-missing"
       (

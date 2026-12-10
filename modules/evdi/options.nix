@@ -11,7 +11,7 @@
 #
 # WHY THIS IS IN nixgpu AND NOT IN A DESKTOP OR DISTRO REPO: evdi is a DRM device. It takes a DRM
 # minor, it renumbers every card after it (that is not hypothetical -- it is exactly how
-# stable-device-paths' own header describes an RX 6800 moving from card1 to card2 on 2026-07-29),
+# stable-device-paths' own header describes an RX 6800 moving from card1 to card2),
 # and it has to appear in `nixgpu.stableDevicePaths.devices` or a consumer computing the complement
 # of a permitted device set will silently miss it. Everything about it is a GPU-contention fact.
 #

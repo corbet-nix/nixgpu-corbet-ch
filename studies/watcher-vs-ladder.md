@@ -6,10 +6,11 @@ executes, with `clnx` reading the Linux facts) cover everything the
 `pressure-watcher` module does? The module is removed only when every row
 below is covered, and until then it stays in this repository unchanged.
 
-Read at cdct `26af7ed`, clnx `3793732`, cwld `83c8b63` and this repository's
-`modules/conductor` on 2026-11-17. On the production host the watcher's
-deployment was retired on 2026-11-16 in favour of the ladder. That is the
-host's decision; it does not decide what this repository offers.
+Read at the revisions of cdct, clnx, cwld and this repository's
+`modules/conductor` that were current when this record was last updated. On the
+production host the watcher's deployment has been retired in favour of the
+ladder. That is the host's decision; it does not decide what this repository
+offers.
 
 ## Covered
 
@@ -32,18 +33,18 @@ host's decision; it does not decide what this repository offers.
 
 | # | Gap | Watcher | Ladder today | Owner |
 |---|---|---|---|---|
-| 1 | Desktop GTT spill | Polled every 6 s, so a heavy game sheds within about 12 s | Closed and proven live on 2026-11-17 (clnx `2390f1c`, cwld `81cf591`, nixvm `cbd72d6`): clnx's card sampler reads the two counters every 6 s and wakes the observer only while the full card spills, when a spill ends and when VRAM crosses the full fraction. Proof below | closed |
+| 1 | Desktop GTT spill | Polled every 6 s, so a heavy game sheds within about 12 s | Closed and proven live: clnx's card sampler reads the two counters every 6 s and wakes the observer only while the full card spills, when a spill ends and when VRAM crosses the full fraction. Proof below | closed |
 | 2 | Registration-guard latency | 5 ticks, about 30 s | 5 observations; with idle tenants the Node object changes about every 5 minutes (the kubelet's status report), so up to about 25 minutes; never proven live | code (cdct/clnx/cwld) |
-| 3 | Broker starvation | Polls `/running` every tick | Reads `/running` at each event, woken by the broker's `modelStatus` events; the follow service had no `curl` on its path until nixvm `4a9b992`; never proven with a really stuck model | lands with the next cwld deployment |
+| 3 | Broker starvation | Polls `/running` every tick | Reads `/running` at each event, woken by the broker's `modelStatus` events; the follow service had no `curl` on its path until that was fixed in nixvm; never proven with a really stuck model | lands with the next cwld deployment |
 | 4 | Tenant scope | Any managed pod, any PriorityClass by its numeric value; a pod without a Deployment is deleted | Only Deployments and StatefulSets whose class is one of `gpu-desktop`, `gpu-interactive`, `gpu-besteffort`; extra classes from `priority-ladder`'s `classes`, and changed class values, are not seen | code |
 | 5 | Node scope | A per-node DaemonSet, pods filtered by `spec.nodeName` | Workloads are listed cluster-wide; on a multi-node GPU cluster a tenant on another node could be shed | code |
-| 6 | Re-grace after a shed | All grace counters reset after a kill | In code 2026-11-17 (cwld `645594f`, nixvm `cc6f604`): after a shed the observation counters clear and the card sampler's running spill count becomes the new base, so every signal earns its grace again; deploy pending | code |
+| 6 | Re-grace after a shed | All grace counters reset after a kill | In code: after a shed the observation counters clear and the card sampler's running spill count becomes the new base, so every signal earns its grace again; deploy pending | code |
 | 7 | Knobs | `guardGraceTicks` and the guard's resources and labels are options; `nixgpu.sysfs.*` names the counters | The guard's grace and cooldown are not options; clnx reads `mem_info_*` by fixed names. `nixgpu.sysfs.*` is declared inside this module and read by nixllm, so it must move to another module, not vanish | code |
 | 8 | No card sysfs | Acts on pod starvation alone (the card counts as full) | Holds (`card_not_full`) | by design (safer); documented here |
 | 9 | Shape | One self-contained nixidy module for any Kubernetes GPU node | Needs NixOS on the GPU host, this repository's `conductor` module and nixvm's `cwld` follow service | open question (what nixgpu offers) |
 | 10 | Proof | Contract bench and stress runs (see the module README) | Shed and restore proven on a throwaway Deployment with a synthetic observation; detection from real events not yet observed; `bench/` never run against the ladder | after 2-7: one live proof from a real event each |
-| 11 | Restore after a cooldown | (no restore at all) | In code 2026-11-17 (cdct `e6691e5`, cwld `822da78`; nixgpu `7fcf3fd`, nixvm `ea74f94`): the pressure answer carries `wake_at`, the end of a running cooldown while a shed tenant waits, and the observer looks again then (a deadline, not a poll); deploy pending | code (a one-shot wake at the cooldown deadline) |
-| 12 | Victims that hold nothing | Sheds by priority only, whatever the victim holds | The same: in the proof both shed tenants held no VRAM (a busybox probe, a broker with no model loaded), so the sheds relieved nothing and only caused an outage. Victim selection must count what a tenant holds, from DRM fdinfo per process (`drm-memory-vram`, `drm-memory-gtt` in `/proc/<pid>/fdinfo`, attributed to the pod through its cgroup), skip tenants below a threshold, and shed nothing when no running tenant holds enough to matter. Read-only on 2026-11-17: fdinfo works on srv (the compositor shows 110 MiB VRAM, 18 MiB GTT over 5 DRM clients; pod processes carry their pod UID in the cgroup path); a pod holding VRAM is still to be read (per-pod dmem accounting read 0 in June, per gpuwiki) | code |
+| 11 | Restore after a cooldown | (no restore at all) | In code: the pressure answer carries `wake_at`, the end of a running cooldown while a shed tenant waits, and the observer looks again then (a deadline, not a poll); deploy pending | code (a one-shot wake at the cooldown deadline) |
+| 12 | Victims that hold nothing | Sheds by priority only, whatever the victim holds | The same: in the proof both shed tenants held no VRAM (a busybox probe, a broker with no model loaded), so the sheds relieved nothing and only caused an outage. Victim selection must count what a tenant holds, from DRM fdinfo per process (`drm-memory-vram`, `drm-memory-gtt` in `/proc/<pid>/fdinfo`, attributed to the pod through its cgroup), skip tenants below a threshold, and shed nothing when no running tenant holds enough to matter. Read-only check: fdinfo works on the production host (the compositor shows 110 MiB VRAM, 18 MiB GTT over 5 DRM clients; pod processes carry their pod UID in the cgroup path); a pod holding VRAM is still to be read (per-pod dmem accounting read 0 in June, per gpuwiki) | code |
 
 `bench/` itself is compatible with the ladder: its tenants are Deployments
 with the `gpu-*` classes, and the labels it sets are no longer needed (the
@@ -52,7 +53,7 @@ scenario: S8 (CONTRACT.md B9) is operator-scheduled and needs a person playing
 a real game, so it cannot be the synthetic proof of gap 1. Its timing budgets
 assume the watcher's 6 s tick.
 
-## Live proof of gap 1 (2026-11-17, production RX 6800)
+## Live proof of gap 1 (production RX 6800)
 
 Not bench S8: that scenario is operator-scheduled and needs a person playing a
 real game. A throwaway namespace instead: the victim a besteffort Deployment
@@ -76,7 +77,7 @@ the broker was down for 73 s.
 
 `mem_info_gtt_used` counts the amdgpu GTT manager's buffer objects, which is
 what a graphics client's spill creates, and nothing else. Measured on the
-production RX 6800 on 2026-11-17 from a throwaway pod (VRAM untouched at
+production RX 6800 from a throwaway pod (VRAM untouched at
 185 MiB of 16368 MiB):
 
 | Load | `mem_info_gtt_used` |

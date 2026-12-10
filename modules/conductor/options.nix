@@ -2,13 +2,13 @@
 # conductor — the DEPLOYMENT of `cdct`, the VM/GPU conductor, and the GPU device inventory it (and
 # the OS driver `clnx`) read as a declared fact.
 #
-# SCOPE: this module deploys; the software lives in the `cdct` repository (corbet-infra/cdct). It
+# SCOPE: this module deploys; the software lives in the `cdct` repository. It
 # renders three things from options: the daemon's configuration (policy, instances, targets), the
 # GPU inventory file, and the unit pair (socket + service). Everything is OFF until a host sets
 # `nixgpu.conductor.enable`, and no host sets it yet. The existing `pressure-watcher` module is
 # untouched; the switch-over to the conductor is a later, separate step.
 #
-# HARD RULES the options encode (STATUS.md of the VM/GPU system):
+# HARD RULES the options encode:
 #   - the GPU belongs to ONE kernel at a time; the module declares which PCI functions form the card,
 #     never IOMMU groups (firmware decides them, `clnx` reads them live);
 #   - admission gates RAM and PSI only, never CPU: the policy has no CPU knob to set;
