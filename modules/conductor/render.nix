@@ -71,9 +71,13 @@ rec {
     {
       schema = 1;
       name = cfg.gpu.name;
-      functions = map (f: { inherit (f) address role; }) (
-        lib.sort (a: b: a.address < b.address) cfg.gpu.functions
-      );
+      # the card's functions, then the devices rented out with it (marked): every entry is handed over and returned together
+      functions =
+        map (f: { inherit (f) address role; }) (lib.sort (a: b: a.address < b.address) cfg.gpu.functions)
+        ++ map (r: {
+          inherit (r) address role;
+          rented = true;
+        }) (lib.sort (a: b: a.address < b.address) cfg.gpu.rented);
     };
 
   # Eval-time coherence: every message names the option that is wrong.
@@ -82,6 +86,7 @@ rec {
     let
       fns = cfg.gpu.functions;
       addrs = map (f: f.address) fns;
+      rentedAddrs = map (r: r.address) cfg.gpu.rented;
       slot = a: builtins.substring 0 (builtins.stringLength a - 2) a;
       videos = lib.filter (f: f.role == "video") fns;
       channels = lib.filter (c: c != null) (lib.mapAttrsToList (_: i: i.channel) cfg.instances);
@@ -100,6 +105,15 @@ rec {
     ++ lib.optional (
       lib.length (lib.unique (map slot addrs)) > 1
     ) "nixgpu.conductor.gpu.functions spans more than one PCI slot: one GPU is the functions of one slot"
+    ++ lib.optional (
+      lib.length (lib.unique (addrs ++ rentedAddrs)) != lib.length (addrs ++ rentedAddrs)
+    ) "nixgpu.conductor.gpu.rented names an address twice or one of the card's functions"
+    ++ lib.optional (
+      lib.any (a: lib.elem (slot a) (map slot addrs)) rentedAddrs
+    ) "nixgpu.conductor.gpu.rented names a function of the card's own slot: declare it in gpu.functions"
+    ++ map (a: "nixgpu.conductor.gpu: ${a} is in hostOnly (it always stays with the host) and may not be passed") (
+      lib.filter (a: lib.elem a cfg.gpu.hostOnly) (addrs ++ rentedAddrs)
+    )
     ++ lib.concatLists (
       lib.mapAttrsToList (
         name: t:

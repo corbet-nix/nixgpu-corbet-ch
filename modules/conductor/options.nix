@@ -284,6 +284,45 @@ in
           declared: firmware decides them and `clnx` reads them live.
         '';
       };
+      rented = mkOption {
+        type = types.listOf (
+          types.submodule {
+            options = {
+              address = mkOption {
+                type = pciAddress;
+                example = "0000:0c:00.3";
+                description = "PCI address of the device (domain:bus:device.function, lower case).";
+              };
+              role = mkOption {
+                type = types.enum [
+                  "usb"
+                  "other"
+                ];
+                default = "other";
+                description = "What the device is for (`usb`: the controller the desk's keyboard and mouse arrive on).";
+              };
+            };
+          }
+        );
+        default = [ ];
+        example = lib.literalExpression ''[ { address = "0000:0c:00.3"; role = "usb"; } ]'';
+        description = ''
+          Devices outside the card that the host rents out to whichever guest holds the card: they
+          leave the host with the card and come back with it (for example the processor's USB
+          controller the desk's keyboard and mouse hang on). Each is handed over like a function of
+          the card (the live IOMMU group is read the same way) and is function 0 in the guest when
+          its own slot's function 0 is not passed. A device the host needs is in `hostOnly`.
+        '';
+      };
+      hostOnly = mkOption {
+        type = types.listOf pciAddress;
+        default = [ ];
+        example = [ "0000:01:00.0" ];
+        description = ''
+          PCI functions that always stay with the host (for example the chipset's USB controller
+          with the boot media): naming one in `functions` or `rented` is refused at evaluation.
+        '';
+      };
       inventoryFile = mkOption {
         type = types.path;
         readOnly = true;

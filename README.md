@@ -247,6 +247,10 @@ assertions but writes no udev rules.
 | `nixgpu.conductor.gpu.functions` | list of submodule | `[]` | PCI functions that form the card. |
 | `nixgpu.conductor.gpu.functions.*.address` | str (PCI address) | — | PCI address of the function. |
 | `nixgpu.conductor.gpu.functions.*.role` | enum `video`/`audio`/`usb`/`serial`/`other` | `"other"` | What the function does on the card. |
+| `nixgpu.conductor.gpu.rented` | list of submodule | `[]` | Devices outside the card the host rents out with it (they leave and return with the card), e.g. the processor's USB controller of the desk; appended to the inventory's `functions` with `rented = true`. Not on the card's own slot. |
+| `nixgpu.conductor.gpu.rented.*.address` | str (PCI address) | — | PCI address of the device. |
+| `nixgpu.conductor.gpu.rented.*.role` | enum `usb`/`other` | `"other"` | What the device is for. |
+| `nixgpu.conductor.gpu.hostOnly` | list of str (PCI address) | `[]` | Functions that always stay with the host (e.g. the chipset's USB controller with the boot media); naming one in `functions` or `rented` is refused. |
 | `nixgpu.conductor.gpu.inventoryFile` | path (read-only) | `"/etc/nixgpu/gpu-inventory.json"` | Where the rendered inventory is installed. |
 | `nixgpu.conductor.instances` | attrsOf submodule | `{}` | Instances the daemon knows, keyed by name. |
 | `nixgpu.conductor.instances.*.class` | enum `dev`/`desktop`/`ci`/`office` | — | cwld class of the instance. |

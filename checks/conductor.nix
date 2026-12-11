@@ -100,6 +100,23 @@ let
       && lib.any (t: t.name == "linux" && t.kernel == "host") cfgJson.targets;
     "inventory is sorted and names the card" =
       invJson.name == "rx6800" && map (f: f.address) invJson.functions == [ "0000:0a:00.0" "0000:0a:00.1" ];
+    "a rented device follows the card's functions in the inventory, marked" =
+      let
+        inv = builtins.fromJSON (evalWith (lib.recursiveUpdate good {
+          nixgpu.conductor.gpu.rented = [ { address = "0000:0c:00.3"; role = "usb"; } ];
+          nixgpu.conductor.gpu.hostOnly = [ "0000:01:00.0" ];
+        })).environment.etc."nixgpu/gpu-inventory.json".source.text;
+      in
+      map (f: f.address) inv.functions == [ "0000:0a:00.0" "0000:0a:00.1" "0000:0c:00.3" ]
+      && (lib.last inv.functions).rented && (lib.last inv.functions).role == "usb" && !((lib.head inv.functions) ? rented);
+    "a host-only device as a rented one is refused" =
+      bad { nixgpu.conductor.gpu = { rented = [ { address = "0000:01:00.0"; role = "usb"; } ]; hostOnly = [ "0000:01:00.0" ]; }; } != [ ];
+    "a host-only device as a card function is refused" =
+      bad { nixgpu.conductor.gpu.hostOnly = [ "0000:0a:00.1" ]; } != [ ];
+    "a rented function of the card's own slot is refused" =
+      bad { nixgpu.conductor.gpu.rented = [ { address = "0000:0a:00.2"; role = "usb"; } ]; } != [ ];
+    "a rented device named twice is refused" =
+      bad { nixgpu.conductor.gpu.rented = [ { address = "0000:0c:00.3"; role = "usb"; } { address = "0000:0c:00.3"; role = "usb"; } ]; } != [ ];
     "gpu_device in the config is the inventory name" = cfgJson.gpu_device == "rx6800";
     "tenants carry their name and ladder rung" =
       lib.any (t: t.id == "desktop-session" && t.ladder == "gpu-desktop") cfgJson.tenants
