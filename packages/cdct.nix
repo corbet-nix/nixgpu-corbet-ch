@@ -1,67 +1,42 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# packages/cdct.nix — the conductor (`cdct`: daemon + CLI) and, with `withTray`, its tray client
-# (`cdct-tray`), built from the crate's forge git source with the house Rust packaging approach:
-# `rustPlatform.buildRustPackage` over the committed Cargo.lock (no hand-kept cargoHash).
+# packages/cdct.nix: the conductor (`cdct`: daemon + CLI), the released static binary of the cdct repository, fetched by version and checksum.
+# Nothing is compiled here: the release is built once, when it is shipped (`ccid release` in corbet-infra/cdct), and this file only names it.
 #
-# `src` is the crate's source tree, passed in by flake.nix from a locked, non-flake input, so the
-# revision that is built is pinned in flake.lock and moves only with `nix flake update cdct-src`.
-# The crate's own git dependencies (cdrv) are fetched by the lock file's pinned revision through
-# `allowBuiltinFetchGit`, which needs no second hash to keep in step with Cargo.lock.
+# TO MOVE TO A NEW RELEASE: change `version` and `hash` here and in packages/cdct-tray.nix together. A hash is the release's SHA256SUMS line for the
+# asset, as SRI: `nix hash convert --hash-algo sha256 --to sri <hex>`. The binary stays byte-identical to the release (static: nothing to patch).
 {
   lib,
-  rustPlatform,
-  pkg-config,
-  gtk3,
-  libayatana-appindicator,
-  xdotool,
-  wayland,
-  libxkbcommon,
-  src,
-  withTray ? false,
+  stdenvNoCC,
+  fetchurl,
 }:
 let
-  manifest = lib.importTOML "${src}/Cargo.toml";
+  version = "0.1.1";
 in
-rustPlatform.buildRustPackage {
-  pname = if withTray then "cdct-tray" else "cdct";
-  inherit (manifest.package) version;
-  inherit src;
+stdenvNoCC.mkDerivation {
+  pname = "cdct";
+  inherit version;
 
-  cargoLock = {
-    lockFile = "${src}/Cargo.lock";
-    allowBuiltinFetchGit = true;
+  src = fetchurl {
+    url = "https://git.corbet.ch/corbet-infra/cdct/releases/download/v${version}/cdct-v${version}-x86_64-unknown-linux-musl";
+    hash = "sha256-IJPk44emEidYLcAqIgekz8JT5n2rmT2lZtRW0dEnv44=";
   };
 
-  # The daemon and CLI carry no GUI dependency; the tray is the separate, feature-gated binary.
-  buildNoDefaultFeatures = false;
-  buildFeatures = lib.optional withTray "tray";
-  nativeBuildInputs = lib.optional withTray pkg-config;
-  buildInputs = lib.optionals withTray [
-    gtk3
-    libayatana-appindicator
-    xdotool
-  ];
+  dontUnpack = true;
+  dontBuild = true;
+  dontFixup = true;
 
-  # winit opens the Wayland client and xkbcommon libraries at run time (dlopen), so they go on the
-  # tray's RUNPATH; without them it exits with `NoWaylandLib` in a Wayland session.
-  postFixup = lib.optionalString withTray ''
-    patchelf --add-rpath ${
-      lib.makeLibraryPath [
-        wayland
-        libxkbcommon
-      ]
-    } $out/bin/cdct-tray
+  installPhase = ''
+    runHook preInstall
+    install -Dm755 $src $out/bin/cdct
+    runHook postInstall
   '';
-
-  # The crate's tests run in its own CI (and the daemon test binds sockets, which the build sandbox
-  # may refuse); the package build only has to prove the source compiles from its lock file.
-  doCheck = false;
 
   meta = {
     description = "The VM/GPU conductor: decides who gets RAM and the one exclusive GPU, by priority; never executes";
     homepage = "https://git.corbet.ch/corbet-infra/cdct";
     license = lib.licenses.lgpl3Only;
-    mainProgram = if withTray then "cdct-tray" else "cdct";
-    platforms = lib.platforms.linux;
+    mainProgram = "cdct";
+    platforms = [ "x86_64-linux" ];
+    sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
   };
 }

@@ -1,21 +1,5 @@
 {
   "nodes": {
-    "cdct-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796523684,
-        "narHash": "sha256-EtTJplUYbztAn2UDq6oVIeqChEFks8STf5c/9aIK93I=",
-        "ref": "refs/heads/main",
-        "rev": "5895e3923761658f617026f3604565c9a5138f6a",
-        "revCount": 42,
-        "type": "git",
-        "url": "https://git.corbet.ch/corbet-infra/cdct.git"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.corbet.ch/corbet-infra/cdct.git"
-      }
-    },
     "flake-compat": {
       "flake": false,
       "locked": {
@@ -203,7 +187,6 @@
     },
     "root": {
       "inputs": {
-        "cdct-src": "cdct-src",
         "nixhost": "nixhost",
         "nixidy": "nixidy",
         "nixpkgs": "nixpkgs"

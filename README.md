@@ -40,7 +40,7 @@ other.
 | `systemManagerModules` | `toolchain`, `stableDevicePaths`, `evdi`, `displaylink`, `default` (= `toolchain`) | system-manager modules for a non-NixOS (Arch/CachyOS) host. |
 | `homeManagerModules` | `stableDevicePaths`, `default` (= `stableDevicePaths`) | Options-only device-inventory projection; it renders no udev rules. |
 | `lib` | `evdiHotUnplug` | Function `{ pkgs }: { patches; apply; }` carrying the evdi v1.15.0 USB-removal correction. |
-| `packages.<system>` | `cdct`, and `cdct-tray` when the locked source declares the `tray` feature | Rust conductor daemon/CLI and optional tray client, built from `cdct-src`. |
+| `packages.<system>` | `cdct` and `cdct-tray` | The conductor daemon/CLI (one static binary) and its tray client (a glibc build), the released files of the cdct repository, fetched by version and checksum. |
 | `checks.<system>` | see [Checks and tests](#checks-and-tests) | Evaluation and source-level checks. |
 | `formatter.<system>` | — | `nixfmt-rfc-style`. |
 
@@ -377,7 +377,6 @@ Flake inputs that are not nixpkgs:
 |---|---|---|
 | `nixidy` | flake (`github:arnarg/nixidy`) | The module system the `nixidyModules` render against; also `lib.mkEnv` in `all-modules-render`. |
 | `nixhost` | family flake | `nixhost.lib.probeFact`, closed over in `systemManagerModules.displaylink` to read `nixarch.packages.enable`. |
-| `cdct-src` | non-flake source (`flake = false`) | The locked `cdct` crate source built by `packages.<system>.cdct` and `cdct-tray`. |
 
 Within the family:
 
@@ -437,7 +436,7 @@ that they arbitrate correctly on real hardware. Correctness against a live
 cluster is exercised by the separate `bench/` harness.
 
 `nixgpu.conductor` is a deployment module only: the daemon software is the
-`cdct` crate, built from `cdct-src`. The module is off by default and no
+`cdct` crate, fetched as its release (`packages/cdct.nix`). The module is off by default and no
 configuration in this repository enables it.
 
 A `nixosModules.kernel` module (optional dmem accounting / TTM eviction-order

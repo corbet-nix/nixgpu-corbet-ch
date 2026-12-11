@@ -30,14 +30,6 @@
       url = "git+https://git.corbet.ch/corbet-nix/nixhost-corbet-ch.git";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    # The conductor's source, locked here and only here: the packages below build exactly this
-    # revision from its committed Cargo.lock. Not a flake (the crate has none); it moves with
-    # `nix flake update cdct-src`.
-    cdct-src = {
-      url = "git+https://git.corbet.ch/corbet-infra/cdct.git";
-      flake = false;
-    };
   };
 
   outputs =
@@ -46,7 +38,6 @@
       nixpkgs,
       nixidy,
       nixhost,
-      cdct-src,
     }:
     let
       systems = [ "x86_64-linux" ];
@@ -221,23 +212,17 @@
       # needs a card and a contended workload; this needs neither. The two claims
       # are kept apart deliberately — see the README's status section.
       # The Rust crates of the VM/GPU system that belong to the arbiter's deployment home.
-      # `cdct-tray` is the optional tray client (a separate, feature-gated binary with GUI
-      # libraries). It is offered as soon as the locked cdct source declares the `tray` feature --
-      # read from its Cargo.toml, so there is no switch to remember when `cdct-src` is updated.
+      # Both are the released binaries of the cdct repository, fetched by version and checksum and
+      # compiled nowhere here: `cdct` the static daemon and command line, `cdct-tray` the tray client
+      # (a glibc build with GUI libraries, fitted to this store).
       packages = forAllSystems (
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          hasTray = (pkgs.lib.importTOML "${cdct-src}/Cargo.toml").features or { } ? tray;
         in
         {
-          cdct = pkgs.callPackage ./packages/cdct.nix { src = cdct-src; };
-        }
-        // pkgs.lib.optionalAttrs hasTray {
-          cdct-tray = pkgs.callPackage ./packages/cdct.nix {
-            src = cdct-src;
-            withTray = true;
-          };
+          cdct = pkgs.callPackage ./packages/cdct.nix { };
+          cdct-tray = pkgs.callPackage ./packages/cdct-tray.nix { };
         }
       );
 
