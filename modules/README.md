@@ -37,8 +37,8 @@ for the card. `nixosModules` / `systemManagerModules`:
   IOMMU groups are never declared, `clnx` reads them live). Off by default and
   enabled on no host yet; enable with `nixgpu.conductor.enable = true` plus
   `nixgpu.conductor.gpu.functions`; `nixgpu.conductor.tenants` declares the host tenants a
-  guest switch takes off the card (the desktop session, the GPU workloads). `packages.<system>.cdct` (and `cdct-tray` once the locked source has the feature)
-  build the crate from its locked forge source. The `pressure-watcher` module
+  guest switch takes off the card (the desktop session, the GPU workloads). `packages.<system>.cdct` and `cdct-tray`
+  fetch the released files of the cdct repository by version and checksum. The `pressure-watcher` module
   is untouched; the switch-over to the conductor comes later.
 - `toolchain/` — vendor × capability × platform: which silicon this host has
   and what it wants to DO with it (display, hardware video, compute, AI

@@ -10,7 +10,7 @@ Intel and NVIDIA userspace packages.
 
 The repository exports NixOS, system-manager and Home Manager modules for the
 host, nixidy modules that render Kubernetes manifests for Argo CD, packages
-built from a locked `cdct` source tree, a small `lib` output, and flake checks
+that fetch the released `cdct` files, a small `lib` output, and flake checks
 for both planes. It carries no cluster-specific values: deployment identities
 are supplied by the consumer.
 
