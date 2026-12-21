@@ -68,6 +68,10 @@ let
       type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
       default = { };
     };
+    options.systemd.services = lib.mkOption {
+      type = lib.types.attrsOf lib.types.anything;
+      default = { };
+    };
     options.nixarch.packages = {
       enable = lib.mkOption {
         type = lib.types.bool;
@@ -109,6 +113,7 @@ let
         ../modules/evdi/system-manager.nix
         { nixgpu.evdi = settings; }
       ];
+      specialArgs = { inherit pkgs; };
     };
 
   # With the inventory module composed too, which is how a host that declares its DRM devices
@@ -241,6 +246,67 @@ let
         c = (evalSm { }).config;
       in
       c.environment.etc == { } && c.nixarch.packages.aur == [ ];
+
+    # ── DKMS HOT-UNPLUG PATCH (Arch plane, opt-in) ────────────────────────────────────────────
+    "dkmsHotUnplugPatch disabled writes no hook and no service" =
+      let
+        c = (evalSm { enable = true; }).config;
+      in
+      !(c.environment.etc ? "pacman.d/hooks/60-evdi-hot-unplug.hook") && c.systemd.services == { };
+
+    "dkmsHotUnplugPatch enabled writes the pacman hook and the rebuild oneshot" =
+      let
+        ev = evalSm {
+          enable = true;
+          dkmsHotUnplugPatch.enable = true;
+        };
+        c = ev.config;
+        svc = c.systemd.services.nixgpu-evdi-dkms;
+        hook = c.environment.etc."pacman.d/hooks/60-evdi-hot-unplug.hook";
+      in
+      hook.replaceExisting == true
+      && lib.hasInfix "Target = usr/src/evdi-*/dkms.conf" hook.text
+      && lib.hasInfix "When = PostTransaction" hook.text
+      && svc.wantedBy == [ "system-manager.target" ]
+      && svc.serviceConfig.Type == "oneshot"
+      && svc.serviceConfig.RemainAfterExit == true
+      && svc.serviceConfig.TimeoutStartSec == "30min"
+      && lib.all (a: a.assertion) c.assertions;
+
+    "dkmsHotUnplugPatch custom service name and timeout are reflected" =
+      let
+        c =
+          (evalSm {
+            enable = true;
+            dkmsHotUnplugPatch = {
+              enable = true;
+              serviceName = "custom-evdi-dkms";
+              timeoutStartSec = "15min";
+            };
+          }).config;
+      in
+      c.systemd.services.custom-evdi-dkms.serviceConfig.TimeoutStartSec == "15min";
+
+    "dkmsHotUnplugPatch with archPackage = null fails its assertion" =
+      let
+        c =
+          (evalSm {
+            enable = true;
+            archPackage = null;
+            dkmsHotUnplugPatch.enable = true;
+          }).config;
+      in
+      !(lib.all (a: a.assertion) c.assertions);
+
+    "dkmsHotUnplugPatch on the NixOS plane fails its assertion" =
+      let
+        c =
+          (evalNixos {
+            enable = true;
+            dkmsHotUnplugPatch.enable = true;
+          }).config;
+      in
+      !(lib.all (a: a.assertion) c.assertions);
 
     # ── THE INVENTORY-COMPLETENESS WARNING ──────────────────────────────────────────────────
     #

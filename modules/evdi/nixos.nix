@@ -22,6 +22,13 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = !cfg.dkmsHotUnplugPatch.enable;
+        message = "nixgpu.evdi.dkmsHotUnplugPatch is Arch/system-manager only; on NixOS apply lib.evdiHotUnplug to nixgpu.evdi.package instead";
+      }
+    ];
+
     boot.extraModulePackages = [ evdiPackage ];
     boot.kernelModules = [ "evdi" ];
 

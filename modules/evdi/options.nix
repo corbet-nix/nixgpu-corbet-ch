@@ -189,6 +189,27 @@ in
         built rather than assuming the transaction's exit code covered it.
       '';
     };
+
+    dkmsHotUnplugPatch = {
+      enable = lib.mkEnableOption ''
+        Arch/CachyOS plane only: patch `/usr/src/evdi-*` in place with `lib.evdiHotUnplug`
+        (DisplayLink PR #581) via a pacman hook ordered before `70-dkms-install` and a
+        system-manager oneshot service that rebuilds installed DKMS kernels and checks that
+        `modinfo -F filename evdi` resolves to the DKMS build
+      '';
+
+      serviceName = lib.mkOption {
+        type = lib.types.strMatching "[a-zA-Z0-9_@-]+";
+        default = "nixgpu-evdi-dkms";
+        description = "Systemd oneshot service name (without `.service`) for DKMS patching and rebuild.";
+      };
+
+      timeoutStartSec = lib.mkOption {
+        type = lib.types.str;
+        default = "30min";
+        description = "systemd `TimeoutStartSec` for the DKMS rebuild oneshot service.";
+      };
+    };
   };
 
   # The inventory-completeness nudge, and the one place this module talks to stable-device-paths.

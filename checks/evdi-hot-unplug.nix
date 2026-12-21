@@ -10,6 +10,12 @@ let
     url = "https://github.com/DisplayLink/evdi/archive/refs/tags/v1.15.0.tar.gz";
     hash = "sha256-wZzREgtDoNiOkc3Yk7WSpWuakE6tJeqCmetLRR9kmJk=";
   };
+  evdi151 = pkgs.fetchFromGitHub {
+    owner = "DisplayLink";
+    repo = "evdi";
+    rev = "v1.15.1";
+    hash = "sha256-3g6OETXJSf6AScJ2K9F67mPlh3Wpi20Yq+f+xe78p9Y=";
+  };
 in
 pkgs.runCommand "nixgpu-evdi-hot-unplug-ok"
   {
@@ -30,6 +36,21 @@ pkgs.runCommand "nixgpu-evdi-hot-unplug-ok"
     grep -F 'action != USB_DEVICE_REMOVE' module/evdi_platform_drv.c
     grep -F 'i >= evdi_initial_device_count' module/evdi_platform_drv.c
     grep -F 'bool evdi_platform_device_unlink_if_linked_with' module/evdi_platform_dev.c
+
+    # v1.15.1 in the DKMS layout (`/usr/src/evdi-*`): the `module/` subdirectory
+    # copied flat, patched with `-p2`, matching the Arch system's patch script.
+    mkdir dkms-src
+    cp -R ${evdi151}/module/. dkms-src/
+    chmod -R u+w dkms-src
+    grep -F 'BUS_NOTIFY_DEL_DEVICE' dkms-src/evdi_platform_drv.c
+    ${pkgs.lib.concatMapStringsSep "\n" (
+      patch: "patch -d dkms-src -p2 -N --no-backup-if-mismatch < ${patch}"
+    ) fix.patches}
+    grep -F 'USB_DEVICE_REMOVE' dkms-src/evdi_platform_drv.c
+    if grep -F 'BUS_NOTIFY_DEL_DEVICE' dkms-src/evdi_platform_drv.c; then
+      echo "BUS_NOTIFY_DEL_DEVICE still present after -p2 patch of v1.15.1" >&2
+      exit 1
+    fi
 
     touch "$out"
   ''
