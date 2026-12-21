@@ -25,7 +25,7 @@ The export shape separates two questions about one physical card:
   `homeManagerModules.stableDevicePaths` projection.
 - **Level 2 / edge — who gets it.** Given a working card, arbitrate between
   Kubernetes tenants. Exported as `nixidyModules` (`device-tokens`,
-  `priority-ladder`, `pressure-watcher`, `ondemand-front`), rendered into a
+  `priority-ladder`, `pressure-watcher`, `ondemand-front`, `amdgpu-device-plugin`), rendered into a
   k3s environment's manifests.
 
 The two export sets are independent: a consumer may import either without the
@@ -35,7 +35,7 @@ other.
 
 | Output | Attribute names | What it is |
 |---|---|---|
-| `nixidyModules` | `device-tokens`, `priority-ladder`, `pressure-watcher`, `ondemand-front` | Kubernetes modules rendered by nixidy into Argo CD manifests. |
+| `nixidyModules` | `device-tokens`, `priority-ladder`, `pressure-watcher`, `ondemand-front`, `amdgpu-device-plugin` | Kubernetes modules rendered by nixidy into Argo CD manifests. |
 | `nixosModules` | `stableDevicePaths`, `conductor`, `toolchain`, `evdi`, `displaylink`, `default` (= `stableDevicePaths`) | NixOS modules. |
 | `systemManagerModules` | `toolchain`, `stableDevicePaths`, `evdi`, `displaylink`, `default` (= `toolchain`) | system-manager modules for a non-NixOS (Arch/CachyOS) host. |
 | `homeManagerModules` | `stableDevicePaths`, `conductorTray`, `default` (= `stableDevicePaths`) | Options-only device-inventory projection; it renders no udev rules. `conductorTray` provides the cdct-tray session service. |
@@ -142,6 +142,20 @@ driver sysfs attribute names used by the watcher and by other consumers.
 | `nixgpu.ondemandFront.sessionDuration` | str | `"30m"` | Idle time before Sablier scales an app to zero. |
 | `nixgpu.ondemandFront.refreshFrequency` | str | `"3s"` | Waiting-page refresh interval. |
 | `nixgpu.ondemandFront.theme` | str | built-in dark HTML page | Sablier custom theme template. |
+
+### `nixgpu.amdgpuDevicePlugin` (nixidy)
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixgpu.amdgpuDevicePlugin.enable` | bool | `false` | Deploy the ROCm vendor device plugin DaemonSet. |
+| `nixgpu.amdgpuDevicePlugin.appName` | str | `"gpu"` | nixidy `applications.<appName>` name. |
+| `nixgpu.amdgpuDevicePlugin.namespace` | str | `"kube-system"` | Namespace the DaemonSet runs in. |
+| `nixgpu.amdgpuDevicePlugin.createNamespace` | bool | `false` | Whether the Application creates `namespace`. |
+| `nixgpu.amdgpuDevicePlugin.project` | str | `"platform"` | nixidy `applications.<name>.project` value. |
+| `nixgpu.amdgpuDevicePlugin.image` | str | `"rocm/k8s-device-plugin:latest@sha256:253ff589cf1e2ae5486fbbcc24e29b529f90d67732edfdaf582731652c42ad69"` | Digest-pinned `rocm/k8s-device-plugin` container image. |
+| `nixgpu.amdgpuDevicePlugin.priorityClassName` | str | `"system-node-critical"` | PriorityClass for the device plugin pod. |
+| `nixgpu.amdgpuDevicePlugin.tolerations` | list of attrs | `[{ key = "CriticalAddonsOnly"; operator = "Exists"; }]` | Pod tolerations. |
+| `nixgpu.amdgpuDevicePlugin.nodeSelector` | attrsOf str | `{ }` | Optional node selector restricting the DaemonSet to GPU nodes. |
 
 ### `nixgpu.stableDevicePaths` (NixOS, system-manager, Home Manager)
 
@@ -438,7 +452,7 @@ manual `heavy` job selects `all-systems`.
 
 | Check | What it verifies |
 |---|---|
-| `all-modules-render` | Renders all four `nixidyModules` through `nixidy.lib.mkEnv` using `examples/all/values.nix`, producing `environmentPackage`. |
+| `all-modules-render` | Renders all five `nixidyModules` through `nixidy.lib.mkEnv` using `examples/all/values.nix`, producing `environmentPackage`. |
 | `stable-device-paths` | Evaluates `modules/stable-device-paths/options.nix`: field guards and per-bus requirements, the derived `vendors` map, generated udev rules, and the same-vendor/same-driver ambiguity refusals. |
 | `evdi` | Evaluates both the NixOS and system-manager planes of `nixgpu.evdi` against stub host options and asserts the exact generated text. |
 | `evdi-hot-unplug` | Applies the two carried PR #581 patches to the evdi v1.15.0 source (`-p1`) and the v1.15.1 source in the `-p2` DKMS layout, and greps the patched source for the expected removal and device-destruction code. |
@@ -447,6 +461,7 @@ manual `heavy` job selects `all-systems`.
 | `conductor-tray` | Evaluates `modules/conductor-tray/` against stub nixdesktop.session.services, checking default package wiring, custom overrides, and assertion on empty endpoint. |
 | `cdct-image` | Pure evaluation of `lib.cdctImage`: the default and overridden image name and tag, and that the derivations evaluate. Nothing is built. |
 | `toolchain` | Eval-time tests for `lib/resolve.nix` with fixture tables, `modules/toolchain/options.nix` against the real catalogue, and both plane backends (the Arch backend is evaluated with no `pkgs` module argument). |
+| `amdgpu-device-plugin` | Evaluates `modules/amdgpu-device-plugin/default.nix` against a minimal stub covering disabled default, enabled defaults, DaemonSet labels/spec, pod spec fields, container fields, volumes, nodeSelector behavior, and custom appName/project/image rendering. |
 
 The `bench/` directory is not part of `checks`: it is a shell harness for a
 live cluster and is described in [bench/README.md](bench/README.md).

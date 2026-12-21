@@ -29,6 +29,10 @@
   # oversubscribed. Thresholds are knowledge, so nothing is set here.
   nixgpu.pressureWatcher.enable = true;
 
+  # The vendor AMD ROCm device plugin DaemonSet, rendered alongside the
+  # arbitration modules.
+  nixgpu.amdgpuDevicePlugin.enable = true;
+
   # The waiting room: holds a request while a rested workload is brought up, and
   # is how the card returns to the pool when nothing wants it.
   nixgpu.ondemandFront = {

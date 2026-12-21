@@ -71,6 +71,7 @@
         priority-ladder = ./modules/priority-ladder;
         pressure-watcher = ./modules/pressure-watcher;
         ondemand-front = ./modules/ondemand-front;
+        amdgpu-device-plugin = ./modules/amdgpu-device-plugin;
       };
 
       # LEVEL 1 modules (nixhost vocabulary: the host itself, `<host>.resources.gpu`
@@ -316,6 +317,10 @@
           toolchain = import ./checks/toolchain.nix {
             pkgs = nixpkgs.legacyPackages.${system};
             inherit nixpkgs system;
+          };
+
+          amdgpu-device-plugin = import ./checks/amdgpu-device-plugin.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
           };
         }
       );
