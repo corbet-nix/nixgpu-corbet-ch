@@ -191,6 +191,17 @@
       # plane remains the sole owner of materializing those paths.
       homeManagerModules = {
         stableDevicePaths = ./modules/stable-device-paths/options.nix;
+        conductorTray =
+          { pkgs, lib, ... }:
+          {
+            imports = [
+              ./modules/conductor-tray/options.nix
+              ./modules/conductor-tray/home-manager.nix
+            ];
+            config.nixgpu.conductorTray.package =
+              lib.mkDefault
+                self.packages.${pkgs.stdenv.hostPlatform.system}.cdct-tray;
+          };
         default = self.homeManagerModules.stableDevicePaths;
       };
 
@@ -289,6 +300,11 @@
           conductor = import ./checks/conductor.nix {
             pkgs = nixpkgs.legacyPackages.${system};
             inherit (self.nixosModules) conductor;
+          };
+
+          conductor-tray = import ./checks/conductor-tray.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit (self.homeManagerModules) conductorTray;
           };
 
           cdct-image = import ./checks/cdct-image.nix {

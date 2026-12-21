@@ -38,7 +38,7 @@ other.
 | `nixidyModules` | `device-tokens`, `priority-ladder`, `pressure-watcher`, `ondemand-front` | Kubernetes modules rendered by nixidy into Argo CD manifests. |
 | `nixosModules` | `stableDevicePaths`, `conductor`, `toolchain`, `evdi`, `displaylink`, `default` (= `stableDevicePaths`) | NixOS modules. |
 | `systemManagerModules` | `toolchain`, `stableDevicePaths`, `evdi`, `displaylink`, `default` (= `toolchain`) | system-manager modules for a non-NixOS (Arch/CachyOS) host. |
-| `homeManagerModules` | `stableDevicePaths`, `default` (= `stableDevicePaths`) | Options-only device-inventory projection; it renders no udev rules. |
+| `homeManagerModules` | `stableDevicePaths`, `conductorTray`, `default` (= `stableDevicePaths`) | Options-only device-inventory projection; it renders no udev rules. `conductorTray` provides the cdct-tray session service. |
 | `lib` | `evdiHotUnplug`, `cdctImage` | `evdiHotUnplug`: function `{ pkgs }: { patches; apply; }` carrying the evdi v1.15.0 USB-removal correction. `cdctImage`: function `{ pkgs, cdct ?, name ? "cdct", tag ? cdct.version }` building a minimal layered OCI image of the static `cdct` binary (Entrypoint `/bin/cdct`). |
 | `packages.<system>` | `cdct` and `cdct-tray` | The conductor daemon/CLI (one static binary) and its tray client (a glibc build), the released files of the cdct repository, fetched by version and checksum. |
 | `checks.<system>` | see [Checks and tests](#checks-and-tests) | Evaluation and source-level checks. |
@@ -275,6 +275,17 @@ assertions but writes no udev rules.
 | `nixgpu.conductor.doors.*.description` | str | `"VM/GPU conductor door (<name>)"` | Description of the door socket unit. |
 | `nixgpu.conductor.settingsFile` | path (read-only) | `"/etc/cdct/config.json"` | Where the rendered daemon configuration is installed. |
 
+### `nixgpu.conductorTray` (Home Manager)
+
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixgpu.conductorTray.enable` | bool | `false` | Enable the cdct-tray StatusNotifierItem applet as a desktop session service. |
+| `nixgpu.conductorTray.package` | package | `packages.<system>.cdct-tray` | The cdct-tray package providing bin/cdct-tray. |
+| `nixgpu.conductorTray.endpoint` | str | `"unix:/run/cdct/control.sock"` | Value exported as CDCT_ENDPOINT to reach the conductor's control socket. |
+| `nixgpu.conductorTray.description` | str | `"VM/GPU conductor tray"` | Systemd user service description. |
+| `nixgpu.conductorTray.after` | list of str | `[ "bar.service" ]` | Session units ordered before the tray (needs a StatusNotifierItem host such as the bar). |
+| `nixgpu.conductorTray.startLimitBurst` | positive int | `20` | `startLimitBurst` passed to nixdesktop.session.services.cdct-tray. |
+
 ## Usage
 
 A NixOS host with a single AMD card:
@@ -430,6 +441,7 @@ manual `heavy` job selects `all-systems`.
 | `evdi-hot-unplug` | Applies the two carried PR #581 patches to the evdi v1.15.0 source and greps the patched source for the expected removal and device-destruction code. |
 | `displaylink` | Evaluates both planes against stub host options, passing the same `probeFact` the flake passes to the module, and asserts the generated dependency and unit text. |
 | `conductor` | Evaluates `modules/conductor/` against stub host options and reads the rendered config, inventory, unit settings and assertions, including the socket-activated doors and their refusals. |
+| `conductor-tray` | Evaluates `modules/conductor-tray/` against stub nixdesktop.session.services, checking default package wiring, custom overrides, and assertion on empty endpoint. |
 | `cdct-image` | Pure evaluation of `lib.cdctImage`: the default and overridden image name and tag, and that the derivations evaluate. Nothing is built. |
 | `toolchain` | Eval-time tests for `lib/resolve.nix` with fixture tables, `modules/toolchain/options.nix` against the real catalogue, and both plane backends (the Arch backend is evaluated with no `pkgs` module argument). |
 
