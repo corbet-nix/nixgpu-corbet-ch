@@ -10,7 +10,7 @@
   fetchurl,
 }:
 let
-  version = "0.1.1";
+  version = "0.2.0";
 in
 stdenvNoCC.mkDerivation {
   pname = "cdct";
@@ -18,7 +18,7 @@ stdenvNoCC.mkDerivation {
 
   src = fetchurl {
     url = "https://git.corbet.ch/corbet-infra/cdct/releases/download/v${version}/cdct-v${version}-x86_64-unknown-linux-musl";
-    hash = "sha256-IJPk44emEidYLcAqIgekz8JT5n2rmT2lZtRW0dEnv44=";
+    hash = "sha256-xzud6euYhuUqRPqCdSsFMxiuX0egbsK9x8DAu3HumhY=";
   };
 
   dontUnpack = true;

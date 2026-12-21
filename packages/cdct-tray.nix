@@ -13,7 +13,7 @@
   libxkbcommon,
 }:
 let
-  version = "0.1.1";
+  version = "0.2.0";
 in
 stdenv.mkDerivation {
   pname = "cdct-tray";
@@ -21,7 +21,7 @@ stdenv.mkDerivation {
 
   src = fetchurl {
     url = "https://git.corbet.ch/corbet-infra/cdct/releases/download/v${version}/cdct-tray-v${version}-x86_64-unknown-linux-gnu";
-    hash = "sha256-YKSTn66a0Imp6ixqbFpFtUdzj5X63/1KChBBvl44/Es=";
+    hash = "sha256-JMZj+OSULjfa+gYXrKb+EOCtzeytUL7O0woREoN0bxw=";
   };
 
   dontUnpack = true;
