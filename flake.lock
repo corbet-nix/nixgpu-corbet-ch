@@ -104,11 +104,11 @@
         "system-manager": "system-manager"
       },
       "locked": {
-        "lastModified": 1796797111,
-        "narHash": "sha256-O605NJuzPZaKHuZMFMPCfrOFowMNhMbnP/DtJVQBJrY=",
+        "lastModified": 1797833546,
+        "narHash": "sha256-IrHvABWq9B8k2+cPJio3a80HLtaEZFABNZRbc1lqxr4=",
         "ref": "refs/heads/main",
-        "rev": "a559db71e3ec971f07c7a89f92b3490a831baabf",
-        "revCount": 30,
+        "rev": "06c657dc3514dc99619973254df7c652415000d7",
+        "revCount": 33,
         "type": "git",
         "url": "https://git.corbet.ch/corbet-nix/nixhost-corbet-ch.git"
       },
