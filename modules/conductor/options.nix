@@ -35,6 +35,49 @@ let
 
   channelOf = name: "${cfg.channelDir}/${name}.sock";
 
+  # A door: a socket-activated proxy that exposes the conductor socket under its own path and group.
+  doorType =
+    { name, ... }:
+    {
+      options = {
+        listenStream = mkOption {
+          type = types.path;
+          example = "/run/example-seat/cdct/control.sock";
+          description = "Host path of the proxied Unix socket clients connect to.";
+        };
+        user = mkOption {
+          type = types.str;
+          default = "root";
+          description = "SocketUser owning the door socket.";
+        };
+        group = mkOption {
+          type = types.str;
+          example = "users";
+          description = "SocketGroup permitted to connect to the door socket.";
+        };
+        mode = mkOption {
+          type = octalMode;
+          default = "0660";
+          description = "SocketMode for the door socket.";
+        };
+        directoryMode = mkOption {
+          type = octalMode;
+          default = "0755";
+          description = "DirectoryMode for the socket parent directory.";
+        };
+        requiresMountsFor = mkOption {
+          type = types.listOf types.path;
+          default = [ ];
+          description = "Paths passed to `unitConfig.RequiresMountsFor` (omitted when empty).";
+        };
+        description = mkOption {
+          type = types.str;
+          default = "VM/GPU conductor door (${name})";
+          description = "Systemd unit description for the door socket (the proxy service appends \": proxies to the conductor's socket\").";
+        };
+      };
+    };
+
   functionType = types.submodule {
     options = {
       address = mkOption {
@@ -337,6 +380,16 @@ in
       description = ''
         The instances the daemon knows (name = instance identifier shared with cwld and the
         drivers). Concrete instances are our private data and are declared per host, not here.
+      '';
+    };
+
+    doors = mkOption {
+      type = types.attrsOf (types.submodule doorType);
+      default = { };
+      description = ''
+        Optional socket-activated `systemd-socket-proxyd` doors exposing the conductor's control
+        socket to a container or unprivileged seat under a separate socket path and group.
+        Each entry `<name>` creates `cdct-<name>.socket` and `cdct-<name>.service`.
       '';
     };
 

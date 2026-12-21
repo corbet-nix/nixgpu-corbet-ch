@@ -104,7 +104,9 @@
               ./modules/conductor/options.nix
               ./modules/conductor/nixos.nix
             ];
-            config.nixgpu.conductor.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.cdct;
+            config.nixgpu.conductor.package =
+              lib.mkDefault
+                self.packages.${pkgs.stdenv.hostPlatform.system}.cdct;
           };
 
         # The vendor compute runtime (CUDA / ROCm / oneAPI class), resolved to nixpkgs attributes.
@@ -201,6 +203,24 @@
         # modules decide how to build against their exact kernel; this repo owns the behavior and
         # the pinned upstream commits. See lib/evdi-hot-unplug.nix.
         evdiHotUnplug = { pkgs }: import ./lib/evdi-hot-unplug.nix { inherit pkgs; };
+
+        # A minimal layered OCI image carrying only the prebuilt `cdct` binary (Entrypoint /bin/cdct).
+        # `cdct` defaults to this flake's package; a consumer may pass its own build.
+        cdctImage =
+          {
+            pkgs,
+            cdct ? self.packages.${pkgs.stdenv.hostPlatform.system}.cdct,
+            name ? "cdct",
+            tag ? cdct.version,
+          }:
+          import ./lib/cdct-image.nix {
+            inherit
+              pkgs
+              cdct
+              name
+              tag
+              ;
+          };
       };
 
       # Renders every nixidy module here against the real module system it
@@ -269,6 +289,12 @@
           conductor = import ./checks/conductor.nix {
             pkgs = nixpkgs.legacyPackages.${system};
             inherit (self.nixosModules) conductor;
+          };
+
+          cdct-image = import ./checks/cdct-image.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit (self.lib) cdctImage;
+            cdctPackage = self.packages.${system}.cdct;
           };
 
           toolchain = import ./checks/toolchain.nix {

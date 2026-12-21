@@ -39,7 +39,7 @@ other.
 | `nixosModules` | `stableDevicePaths`, `conductor`, `toolchain`, `evdi`, `displaylink`, `default` (= `stableDevicePaths`) | NixOS modules. |
 | `systemManagerModules` | `toolchain`, `stableDevicePaths`, `evdi`, `displaylink`, `default` (= `toolchain`) | system-manager modules for a non-NixOS (Arch/CachyOS) host. |
 | `homeManagerModules` | `stableDevicePaths`, `default` (= `stableDevicePaths`) | Options-only device-inventory projection; it renders no udev rules. |
-| `lib` | `evdiHotUnplug` | Function `{ pkgs }: { patches; apply; }` carrying the evdi v1.15.0 USB-removal correction. |
+| `lib` | `evdiHotUnplug`, `cdctImage` | `evdiHotUnplug`: function `{ pkgs }: { patches; apply; }` carrying the evdi v1.15.0 USB-removal correction. `cdctImage`: function `{ pkgs, cdct ?, name ? "cdct", tag ? cdct.version }` building a minimal layered OCI image of the static `cdct` binary (Entrypoint `/bin/cdct`). |
 | `packages.<system>` | `cdct` and `cdct-tray` | The conductor daemon/CLI (one static binary) and its tray client (a glibc build), the released files of the cdct repository, fetched by version and checksum. |
 | `checks.<system>` | see [Checks and tests](#checks-and-tests) | Evaluation and source-level checks. |
 | `formatter.<system>` | — | `nixfmt-rfc-style`. |
@@ -265,6 +265,14 @@ assertions but writes no udev rules.
 | `nixgpu.conductor.targets.*.label` | str | — | Tray entry text. |
 | `nixgpu.conductor.targets.*.holder` | str | `""` | Label shown while the target holds the card. |
 | `nixgpu.conductor.targets.*.kernel` | str | — | `host`, or the name of an instance that gets the card. |
+| `nixgpu.conductor.doors` | attrsOf submodule | `{}` | Socket-activated `systemd-socket-proxyd` doors exposing the control socket under their own path and group. Each `<name>` creates `cdct-<name>.socket` and `cdct-<name>.service`. Names match `[a-zA-Z0-9_-]+`. |
+| `nixgpu.conductor.doors.*.listenStream` | path | — | Host path clients connect to; absolute, and not the control socket's path or another door's. |
+| `nixgpu.conductor.doors.*.user` | str | `"root"` | `SocketUser` of the door socket. |
+| `nixgpu.conductor.doors.*.group` | str | — | `SocketGroup` permitted to connect. |
+| `nixgpu.conductor.doors.*.mode` | str (octal mode) | `"0660"` | `SocketMode` of the door socket. |
+| `nixgpu.conductor.doors.*.directoryMode` | str (octal mode) | `"0755"` | `DirectoryMode` of the socket's parent directory. |
+| `nixgpu.conductor.doors.*.requiresMountsFor` | list of path | `[]` | Paths passed to `unitConfig.RequiresMountsFor` (omitted when empty). |
+| `nixgpu.conductor.doors.*.description` | str | `"VM/GPU conductor door (<name>)"` | Description of the door socket unit. |
 | `nixgpu.conductor.settingsFile` | path (read-only) | `"/etc/cdct/config.json"` | Where the rendered daemon configuration is installed. |
 
 ## Usage
@@ -421,7 +429,8 @@ manual `heavy` job selects `all-systems`.
 | `evdi` | Evaluates both the NixOS and system-manager planes of `nixgpu.evdi` against stub host options and asserts the exact generated text. |
 | `evdi-hot-unplug` | Applies the two carried PR #581 patches to the evdi v1.15.0 source and greps the patched source for the expected removal and device-destruction code. |
 | `displaylink` | Evaluates both planes against stub host options, passing the same `probeFact` the flake passes to the module, and asserts the generated dependency and unit text. |
-| `conductor` | Evaluates `modules/conductor/` against stub host options and reads the rendered config, inventory, unit settings and assertions. |
+| `conductor` | Evaluates `modules/conductor/` against stub host options and reads the rendered config, inventory, unit settings and assertions, including the socket-activated doors and their refusals. |
+| `cdct-image` | Pure evaluation of `lib.cdctImage`: the default and overridden image name and tag, and that the derivations evaluate. Nothing is built. |
 | `toolchain` | Eval-time tests for `lib/resolve.nix` with fixture tables, `modules/toolchain/options.nix` against the real catalogue, and both plane backends (the Arch backend is evaluated with no `pkgs` module argument). |
 
 The `bench/` directory is not part of `checks`: it is a shell harness for a
