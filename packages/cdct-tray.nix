@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# packages/cdct-tray.nix: the conductor's tray client (`cdct-tray`), the released glibc build of the cdct repository, fetched by version and checksum.
+# packages/cdct-tray.nix: the conductor's tray client (`cdct-tray`), the released glibc build of the chqv repository, fetched by version and checksum.
 # Nothing is compiled here. The binary is dynamic (it cannot be static: winit opens the Wayland and xkbcommon libraries at run time), so the loader and
 # the libraries it names are fitted to this store by autoPatchelf, which is the one change made to the released file.
 #
@@ -20,7 +20,7 @@ stdenv.mkDerivation {
   inherit version;
 
   src = fetchurl {
-    url = "https://git.corbet.ch/corbet-infra/cdct/releases/download/v${version}/cdct-tray-v${version}-x86_64-unknown-linux-gnu";
+    url = "https://git.corbet.ch/api/packages/corbet-infra/generic/cdct/${version}/cdct-tray-v${version}-x86_64-unknown-linux-gnu";
     hash = "sha256-JMZj+OSULjfa+gYXrKb+EOCtzeytUL7O0woREoN0bxw=";
   };
 
@@ -47,7 +47,7 @@ stdenv.mkDerivation {
 
   meta = {
     description = "The VM/GPU conductor's tray client: who holds the GPU, in the bar";
-    homepage = "https://git.corbet.ch/corbet-infra/cdct";
+    homepage = "https://git.corbet.ch/corbet-infra/chqv";
     license = lib.licenses.lgpl3Only;
     mainProgram = "cdct-tray";
     platforms = [ "x86_64-linux" ];
